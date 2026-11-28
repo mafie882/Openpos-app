@@ -18,7 +18,7 @@ import java.io.InputStreamReader
 class BackupManager(private val repository: PosRepository) {
 
     data class BackupFile(
-        val formatVersion: Int = 2,
+        val formatVersion: Int = 3,
         val exportedAt: Long = System.currentTimeMillis(),
         val categories: List<Category>,
         val products: List<Product>,

@@ -1,6 +1,8 @@
 package com.openpos.app.data.repository
 
 import com.openpos.app.data.AppDatabase
+import com.openpos.app.data.ChargeCodec
+import com.openpos.app.data.ResolvedCharge
 import com.openpos.app.data.entity.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -77,7 +79,9 @@ class PosRepository(private val db: AppDatabase) {
         val unitPrice: Double,
         val unitCost: Double,
         val taxPercent: Double,
-        val lineDiscount: Double
+        val lineDiscount: Double,
+        val unit: String = "pcs",
+        val note: String? = null
     ) {
         val lineSubtotal get() = quantity * unitPrice
         val lineTax get() = (lineSubtotal - lineDiscount) * (taxPercent / 100.0)
@@ -93,11 +97,15 @@ class PosRepository(private val db: AppDatabase) {
         note: String?,
         customerId: Long? = null,
         staffId: Long? = null,
-        staffName: String? = null
+        staffName: String? = null,
+        extraCharges: List<ResolvedCharge> = emptyList(),
+        roundOffAdjustment: Double = 0.0
     ): Long {
         val subTotal = lines.sumOf { it.lineSubtotal }
         val taxAmount = lines.sumOf { it.lineTax }
-        val total = (subTotal - discountAmount + taxAmount).coerceAtLeast(0.0)
+        val extraChargesTotal = extraCharges.sumOf { it.amount }
+        val total = (subTotal - discountAmount + taxAmount + extraChargesTotal + roundOffAdjustment)
+            .coerceAtLeast(0.0)
         val invoiceNo = generateInvoiceNo()
 
         val sale = Sale(
@@ -114,7 +122,9 @@ class PosRepository(private val db: AppDatabase) {
             note = note,
             customerId = customerId,
             staffId = staffId,
-            staffName = staffName
+            staffName = staffName,
+            extraChargesJson = if (extraCharges.isEmpty()) null else ChargeCodec.encode(extraCharges),
+            roundOffAdjustment = roundOffAdjustment
         )
         val saleId = db.saleDao().insert(sale)
 
@@ -128,7 +138,9 @@ class PosRepository(private val db: AppDatabase) {
                     unitPrice = line.unitPrice,
                     unitCost = line.unitCost,
                     taxPercent = line.taxPercent,
-                    lineDiscount = line.lineDiscount
+                    lineDiscount = line.lineDiscount,
+                    unit = line.unit,
+                    note = line.note
                 )
             )
             val product = line.product

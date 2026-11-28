@@ -22,7 +22,7 @@ import com.openpos.app.data.entity.*
         RefundItem::class,
         StaffUser::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {

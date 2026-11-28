@@ -5,8 +5,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.openpos.app.data.ChargeCodec
+import com.openpos.app.data.ChargeLine
+import com.openpos.app.data.ChargeType
 import com.openpos.app.data.HeldLineDto
 import com.openpos.app.data.HeldOrderCodec
+import com.openpos.app.data.ResolvedCharge
 import com.openpos.app.data.entity.HeldOrder
 import com.openpos.app.data.entity.Product
 import com.openpos.app.data.repository.PosRepository
@@ -19,7 +23,9 @@ data class CartLineUi(
     val unitPrice: Double,
     val unitCost: Double,
     val taxPercent: Double,
-    var lineDiscount: Double = 0.0
+    var lineDiscount: Double = 0.0,
+    val unit: String = "pcs",
+    var note: String? = null
 ) {
     val subtotal get() = quantity * unitPrice
     val tax get() = (subtotal - lineDiscount) * (taxPercent / 100.0)
@@ -41,6 +47,36 @@ class CartViewModel(private val repository: PosRepository) : ViewModel() {
     var lastCompletedSaleId by mutableStateOf<Long?>(null)
     var errorMessage by mutableStateOf<String?>(null)
 
+    // Named extra charges — delivery fee, labour, transport, VAT, etc.
+    // Each is either a percentage of the goods subtotal or a flat amount.
+    var extraCharges by mutableStateOf<List<ChargeLine>>(emptyList())
+
+    /**
+     * The difference between the computed total and what the customer is
+     * actually being charged — e.g. rounding ৳328 down to ৳325, or
+     * accepting a few taka less. Set directly, or via [roundTo].
+     */
+    var roundOffAdjustment by mutableStateOf(0.0)
+
+    fun addExtraCharge(charge: ChargeLine) {
+        extraCharges = extraCharges + charge
+    }
+
+    fun removeExtraCharge(index: Int) {
+        extraCharges = extraCharges.filterIndexed { i, _ -> i != index }
+    }
+
+    /** Rounds the pre-round-off total to the nearest [step] (e.g. 5 or 10) and records the difference. */
+    fun roundTo(step: Int) {
+        val raw = rawTotal
+        val rounded = (Math.round(raw / step) * step).toDouble()
+        roundOffAdjustment = rounded - raw
+    }
+
+    fun clearRoundOff() {
+        roundOffAdjustment = 0.0
+    }
+
     // Local, on-device staff session (optional, off by default — see
     // SettingsPrefs.requireStaffPin). Never an internet account.
     var loggedInStaffId by mutableStateOf<Long?>(null)
@@ -61,7 +97,11 @@ class CartViewModel(private val repository: PosRepository) : ViewModel() {
 
     val subTotal get() = lines.value.sumOf { it.subtotal }
     val taxTotal get() = lines.value.sumOf { it.tax }
-    val grandTotal get() = (subTotal - orderDiscount + taxTotal).coerceAtLeast(0.0)
+    val extraChargesTotal get() = extraCharges.sumOf { it.resolve(subTotal) }
+
+    /** Total before any manual round-off / "accept a bit less" adjustment. */
+    val rawTotal get() = (subTotal - orderDiscount + taxTotal + extraChargesTotal).coerceAtLeast(0.0)
+    val grandTotal get() = (rawTotal + roundOffAdjustment).coerceAtLeast(0.0)
     val itemCount get() = lines.value.sumOf { it.quantity }
 
     fun addProduct(product: Product) {
@@ -78,7 +118,8 @@ class CartViewModel(private val repository: PosRepository) : ViewModel() {
                     quantity = 1.0,
                     unitPrice = product.sellPrice,
                     unitCost = product.costPrice,
-                    taxPercent = product.taxPercent
+                    taxPercent = product.taxPercent,
+                    unit = product.unit
                 )
             )
         }
@@ -97,6 +138,15 @@ class CartViewModel(private val repository: PosRepository) : ViewModel() {
         }
     }
 
+    /** A free-text description printed under this line on the receipt (size, spec, custom note, etc). */
+    fun setLineNote(index: Int, note: String) {
+        val existing = lines.value.toMutableList()
+        if (index in existing.indices) {
+            existing[index] = existing[index].copy(note = note.ifBlank { null })
+            lines.value = existing
+        }
+    }
+
     fun removeLine(index: Int) {
         val existing = lines.value.toMutableList()
         if (index in existing.indices) {
@@ -111,6 +161,8 @@ class CartViewModel(private val repository: PosRepository) : ViewModel() {
         customerName = ""
         customerId = null
         note = ""
+        extraCharges = emptyList()
+        roundOffAdjustment = 0.0
     }
 
     /** Snapshots the current cart into [com.openpos.app.data.entity.HeldOrder] and clears it. */
@@ -124,7 +176,9 @@ class CartViewModel(private val repository: PosRepository) : ViewModel() {
                 unitPrice = it.unitPrice,
                 unitCost = it.unitCost,
                 taxPercent = it.taxPercent,
-                lineDiscount = it.lineDiscount
+                lineDiscount = it.lineDiscount,
+                unit = it.unit,
+                note = it.note
             )
         }
         val order = HeldOrder(
@@ -133,7 +187,8 @@ class CartViewModel(private val repository: PosRepository) : ViewModel() {
             orderDiscount = orderDiscount,
             customerName = customerName.ifBlank { null },
             note = note.ifBlank { null },
-            createdAt = System.currentTimeMillis()
+            createdAt = System.currentTimeMillis(),
+            extraChargesJson = if (extraCharges.isEmpty()) null else ChargeCodec.encodeLines(extraCharges)
         )
         viewModelScope.launch {
             repository.holdOrder(order)
@@ -159,13 +214,17 @@ class CartViewModel(private val repository: PosRepository) : ViewModel() {
                     unitPrice = dto.unitPrice,
                     unitCost = dto.unitCost,
                     taxPercent = dto.taxPercent,
-                    lineDiscount = dto.lineDiscount
+                    lineDiscount = dto.lineDiscount,
+                    unit = dto.unit,
+                    note = dto.note
                 )
             }
             lines.value = restored
             orderDiscount = order.orderDiscount
             customerName = order.customerName ?: ""
             note = order.note ?: ""
+            extraCharges = ChargeCodec.decodeLines(order.extraChargesJson)
+            roundOffAdjustment = 0.0
             repository.deleteHeldOrder(order)
             onDone()
         }
@@ -189,9 +248,12 @@ class CartViewModel(private val repository: PosRepository) : ViewModel() {
                     unitPrice = it.unitPrice,
                     unitCost = it.unitCost,
                     taxPercent = it.taxPercent,
-                    lineDiscount = it.lineDiscount
+                    lineDiscount = it.lineDiscount,
+                    unit = it.unit,
+                    note = it.note
                 )
             }
+            val resolvedCharges = extraCharges.map { ResolvedCharge(it.label, it.resolve(subTotal)) }
             val saleId = repository.completeSale(
                 lines = repoLines,
                 discountAmount = orderDiscount,
@@ -201,7 +263,9 @@ class CartViewModel(private val repository: PosRepository) : ViewModel() {
                 note = note.ifBlank { null },
                 customerId = customerId,
                 staffId = loggedInStaffId,
-                staffName = loggedInStaffName
+                staffName = loggedInStaffName,
+                extraCharges = resolvedCharges,
+                roundOffAdjustment = roundOffAdjustment
             )
             lastCompletedSaleId = saleId
             clearCart()

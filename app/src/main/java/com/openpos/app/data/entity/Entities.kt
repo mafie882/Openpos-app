@@ -45,7 +45,9 @@ data class Product(
     val lowStockThreshold: Double = 5.0,
     val isActive: Boolean = true,
     /** Path to a copy of the photo in this app's own internal storage — never a remote URL. */
-    val imageUri: String? = null
+    val imageUri: String? = null,
+    /** Unit of measurement this product is sold in — "pcs", "kg", "l", a custom label, etc. */
+    val unit: String = "pcs"
 )
 
 @Entity(
@@ -69,7 +71,17 @@ data class Sale(
     val customerId: Long? = null,
     val staffId: Long? = null,
     val staffName: String? = null,
-    val refundedAmount: Double = 0.0
+    val refundedAmount: Double = 0.0,
+    /** JSON list of named extra charges (e.g. "Delivery fee", "Labour") — see ChargeCodec. */
+    val extraChargesJson: String? = null,
+    /**
+     * The difference between the computed total and what was actually
+     * charged — e.g. rounding ৳328 down to ৳325, or a customer paying a
+     * few taka less that the shop just accepts. Positive = charged more
+     * than computed, negative = charged less. Kept separate from
+     * discounts so reports stay honest about why the numbers don't match.
+     */
+    val roundOffAdjustment: Double = 0.0
 )
 
 @Entity(
@@ -93,7 +105,11 @@ data class SaleItem(
     val unitPrice: Double,
     val unitCost: Double = 0.0,
     val taxPercent: Double = 0.0,
-    val lineDiscount: Double = 0.0
+    val lineDiscount: Double = 0.0,
+    /** Unit this line was sold in ("pcs", "kg", …) — copied from the product at sale time. */
+    val unit: String = "pcs",
+    /** Free-text description printed under this line on the receipt (e.g. a size, color, spec). */
+    val note: String? = null
 )
 
 @Entity(tableName = "expense_categories")
@@ -157,7 +173,8 @@ data class HeldOrder(
     val orderDiscount: Double = 0.0,
     val customerName: String? = null,
     val note: String? = null,
-    val createdAt: Long
+    val createdAt: Long,
+    val extraChargesJson: String? = null
 )
 
 @Entity(

@@ -16,7 +16,9 @@ data class HeldLineDto(
     val unitPrice: Double,
     val unitCost: Double,
     val taxPercent: Double,
-    val lineDiscount: Double
+    val lineDiscount: Double,
+    val unit: String = "pcs",
+    val note: String? = null
 )
 
 object HeldOrderCodec {
