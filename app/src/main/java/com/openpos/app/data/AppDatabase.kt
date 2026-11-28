@@ -54,7 +54,7 @@ abstract class AppDatabase : RoomDatabase() {
                     // just recreate the tables rather than hand-writing a
                     // migration path. A newer release can add a real
                     // Migration here later if that ever matters.
-                    .fallbackToDestructiveMigration(true)
+                    .fallbackToDestructiveMigration()
                     .build().also { INSTANCE = it }
             }
         }

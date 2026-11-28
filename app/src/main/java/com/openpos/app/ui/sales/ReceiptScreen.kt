@@ -1,6 +1,7 @@
 package com.openpos.app.ui.sales
 
 import android.content.Intent
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -348,4 +349,4 @@ private fun PrinterPickerDialog(
 }
 
 private fun Modifier.clickableRow(onClick: () -> Unit): Modifier =
-    this.then(Modifier.run { androidx.compose.foundation.clickable(onClick = onClick) })
+    this.clickable(onClick = onClick)
