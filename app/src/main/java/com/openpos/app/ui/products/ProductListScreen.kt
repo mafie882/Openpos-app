@@ -22,8 +22,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import com.openpos.app.data.entity.Product
 import com.openpos.app.ui.cart.CartViewModel
+import com.openpos.app.ui.common.LocalProductImage
 import com.openpos.app.ui.common.appViewModel
 import com.openpos.app.util.Money
 import com.openpos.app.util.rememberBarcodeScanner
@@ -179,6 +182,17 @@ private fun ProductTile(product: Product, onClick: () -> Unit, onLongClick: () -
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         Column(Modifier.padding(12.dp)) {
+            if (product.imageUri != null) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(80.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                ) {
+                    LocalProductImage(product.imageUri, modifier = Modifier.fillMaxSize())
+                }
+                Spacer(Modifier.height(8.dp))
+            }
             Text(product.name, fontWeight = FontWeight.SemiBold, maxLines = 2)
             Spacer(Modifier.height(6.dp))
             Text(Money.format(product.sellPrice), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)

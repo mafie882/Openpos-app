@@ -1,19 +1,30 @@
 package com.openpos.app.ui.products
 
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.openpos.app.data.entity.Product
+import com.openpos.app.ui.common.LocalProductImage
+import com.openpos.app.util.ImageStore
 import com.openpos.app.util.rememberBarcodeScanner
 import kotlinx.coroutines.launch
 
@@ -26,8 +37,17 @@ fun ProductEditScreen(
     val vm = com.openpos.app.ui.common.appViewModel { app -> ProductViewModel(app.repository) }
     val categories by vm.categories.collectAsState()
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     var loaded by remember { mutableStateOf(productId == 0L) }
+    var imageUri by remember { mutableStateOf<String?>(null) }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            val oldPath = imageUri
+            imageUri = ImageStore.copyToInternal(context, uri)
+            ImageStore.delete(oldPath)
+        }
+    }
     var name by remember { mutableStateOf("") }
     var sku by remember { mutableStateOf("") }
     var barcode by remember { mutableStateOf("") }
@@ -55,6 +75,7 @@ fun ProductEditScreen(
                 lowStockThreshold = p.lowStockThreshold.toString()
                 trackStock = p.trackStock
                 categoryId = p.categoryId
+                imageUri = p.imageUri
             }
             loaded = true
         }
@@ -94,6 +115,35 @@ fun ProductEditScreen(
                 .padding(16.dp)
                 .verticalScroll(rememberScrollState())
         ) {
+            Box(
+                Modifier
+                    .size(96.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable {
+                        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                contentAlignment = androidx.compose.ui.Alignment.Center
+            ) {
+                LocalProductImage(imageUri, modifier = Modifier.fillMaxSize())
+                Box(
+                    Modifier
+                        .align(androidx.compose.ui.Alignment.BottomEnd)
+                        .padding(4.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.primary)
+                        .padding(4.dp)
+                ) {
+                    Icon(
+                        Icons.Default.PhotoCamera,
+                        contentDescription = "Change photo",
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+
             OutlinedTextField(name, { name = it }, label = { Text("Product name*") }, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(10.dp))
 
@@ -184,7 +234,8 @@ fun ProductEditScreen(
                         stockQty = stockQty.toDoubleOrNull() ?: 0.0,
                         trackStock = trackStock,
                         lowStockThreshold = lowStockThreshold.toDoubleOrNull() ?: 5.0,
-                        isActive = true
+                        isActive = true,
+                        imageUri = imageUri
                     )
                     if (product.name.isBlank() || product.sellPrice <= 0.0) return@Button
                     vm.saveProduct(product) { onDone() }
