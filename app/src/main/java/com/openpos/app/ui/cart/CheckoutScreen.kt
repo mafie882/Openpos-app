@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import com.openpos.app.ui.common.appViewModel
 import com.openpos.app.ui.customers.CustomerViewModel
 import com.openpos.app.util.Money
+import com.openpos.app.util.trimZeros
 
 private val paymentMethods = listOf("Cash", "Card", "Mobile payment", "Other")
 
@@ -64,9 +65,19 @@ fun CheckoutScreen(
     val discount = discountText.toDoubleOrNull() ?: 0.0
     LaunchedEffect(discount) { cartViewModel.orderDiscount = discount }
 
+    val rawTotal = cartViewModel.rawTotal
+    var amountDueText by remember(rawTotal) {
+        mutableStateOf(cartViewModel.grandTotal.trimZeros())
+    }
     val total = cartViewModel.grandTotal
     val amountPaid = amountPaidText.toDoubleOrNull() ?: 0.0
     val change = (amountPaid - total).coerceAtLeast(0.0)
+
+    fun applyAmountDue(text: String) {
+        amountDueText = text
+        val entered = text.toDoubleOrNull()
+        cartViewModel.roundOffAdjustment = if (entered != null) entered - rawTotal else 0.0
+    }
 
     LaunchedEffect(cartViewModel.lastCompletedSaleId) {
         cartViewModel.lastCompletedSaleId?.let { id ->
@@ -97,6 +108,40 @@ fun CheckoutScreen(
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(12.dp))
+
+            Text("Amount due", style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(
+                value = amountDueText,
+                onValueChange = { applyAmountDue(it) },
+                label = { Text("Computed: ${Money.format(rawTotal)}") },
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    cartViewModel.roundTo(5)
+                    amountDueText = cartViewModel.grandTotal.trimZeros()
+                }) { Text("Round to 5") }
+                OutlinedButton(onClick = {
+                    cartViewModel.roundTo(10)
+                    amountDueText = cartViewModel.grandTotal.trimZeros()
+                }) { Text("Round to 10") }
+                OutlinedButton(onClick = {
+                    cartViewModel.clearRoundOff()
+                    amountDueText = rawTotal.trimZeros()
+                }) { Text("Exact") }
+            }
+            if (cartViewModel.roundOffAdjustment != 0.0) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Round off: ${if (cartViewModel.roundOffAdjustment > 0) "+" else ""}${Money.format(cartViewModel.roundOffAdjustment)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.height(16.dp))
 
             OutlinedTextField(
                 value = customerName,

@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.openpos.app.data.ChargeCodec
 import com.openpos.app.data.entity.Sale
 import com.openpos.app.data.entity.SaleItem
 import com.openpos.app.data.repository.PosRepository
@@ -151,9 +152,16 @@ fun ReceiptScreen(saleId: Long, onDone: () -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Text(item.productName)
                         Text(
-                            "${item.quantity.trimZeros()} × ${Money.format(item.unitPrice)}",
+                            "${item.quantity.trimZeros()} ${item.unit} × ${Money.format(item.unitPrice)}",
                             style = MaterialTheme.typography.bodySmall
                         )
+                        if (!item.note.isNullOrBlank()) {
+                            Text(
+                                item.note,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                     Text(Money.format(item.quantity * item.unitPrice - item.lineDiscount))
                 }
@@ -163,6 +171,12 @@ fun ReceiptScreen(saleId: Long, onDone: () -> Unit) {
                 ReceiptTotalRow("Subtotal", s.subTotal)
                 ReceiptTotalRow("Discount", -s.discountAmount)
                 ReceiptTotalRow("Tax", s.taxAmount)
+                ChargeCodec.decode(s.extraChargesJson).forEach { charge ->
+                    ReceiptTotalRow(charge.label, charge.amount)
+                }
+                if (s.roundOffAdjustment != 0.0) {
+                    ReceiptTotalRow("Round off", s.roundOffAdjustment)
+                }
                 HorizontalDivider(Modifier.padding(vertical = 6.dp))
                 ReceiptTotalRow("Total", s.total, bold = true)
                 ReceiptTotalRow("Paid (${s.paymentMethod})", s.amountPaid)
@@ -194,12 +208,19 @@ private fun buildReceiptText(sale: Sale, items: List<SaleItem>): String {
     sb.appendLine(DateFmt.full(sale.createdAt))
     sb.appendLine("------------------------------")
     items.forEach {
-        sb.appendLine("${it.productName}  x${it.quantity.trimZeros()}  ${Money.format(it.quantity * it.unitPrice - it.lineDiscount)}")
+        sb.appendLine("${it.productName}  x${it.quantity.trimZeros()}${it.unit}  ${Money.format(it.quantity * it.unitPrice - it.lineDiscount)}")
+        if (!it.note.isNullOrBlank()) sb.appendLine("  ${it.note}")
     }
     sb.appendLine("------------------------------")
     sb.appendLine("Subtotal: ${Money.format(sale.subTotal)}")
     sb.appendLine("Discount: ${Money.format(sale.discountAmount)}")
     sb.appendLine("Tax: ${Money.format(sale.taxAmount)}")
+    ChargeCodec.decode(sale.extraChargesJson).forEach { charge ->
+        sb.appendLine("${charge.label}: ${Money.format(charge.amount)}")
+    }
+    if (sale.roundOffAdjustment != 0.0) {
+        sb.appendLine("Round off: ${Money.format(sale.roundOffAdjustment)}")
+    }
     sb.appendLine("Total: ${Money.format(sale.total)}")
     sb.appendLine("Paid (${sale.paymentMethod}): ${Money.format(sale.amountPaid)}")
     sb.appendLine("Thank you!")

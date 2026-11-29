@@ -1,5 +1,6 @@
 package com.openpos.app.util
 
+import com.openpos.app.data.ChargeCodec
 import com.openpos.app.data.entity.Sale
 import com.openpos.app.data.entity.SaleItem
 import java.io.ByteArrayOutputStream
@@ -52,14 +53,23 @@ object EscPos {
         items.forEach { item ->
             val lineTotal = item.quantity * item.unitPrice - item.lineDiscount
             out.line(item.productName)
-            val left = "  ${item.quantity.trimZeros()} x ${Money.format(item.unitPrice)}"
+            val left = "  ${item.quantity.trimZeros()}${item.unit} x ${Money.format(item.unitPrice)}"
             out.line(left + padStart(Money.format(lineTotal), (LINE_WIDTH - left.length).coerceAtLeast(0)))
+            if (!item.note.isNullOrBlank()) {
+                out.line("  ${item.note}")
+            }
         }
 
         out.line("-".repeat(LINE_WIDTH))
         out.line(totalRow("Subtotal", Money.format(sale.subTotal)))
         if (sale.discountAmount > 0) out.line(totalRow("Discount", "-" + Money.format(sale.discountAmount)))
         out.line(totalRow("Tax", Money.format(sale.taxAmount)))
+        ChargeCodec.decode(sale.extraChargesJson).forEach { charge ->
+            out.line(totalRow(charge.label, Money.format(charge.amount)))
+        }
+        if (sale.roundOffAdjustment != 0.0) {
+            out.line(totalRow("Round off", (if (sale.roundOffAdjustment > 0) "+" else "") + Money.format(sale.roundOffAdjustment)))
+        }
         out.bold(true)
         out.line(totalRow("TOTAL", Money.format(sale.total)))
         out.bold(false)
