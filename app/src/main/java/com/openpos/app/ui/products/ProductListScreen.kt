@@ -195,12 +195,16 @@ private fun ProductTile(product: Product, onClick: () -> Unit, onLongClick: () -
             }
             Text(product.name, fontWeight = FontWeight.SemiBold, maxLines = 2)
             Spacer(Modifier.height(6.dp))
-            Text(Money.format(product.sellPrice), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            Text(
+                "${Money.format(product.sellPrice)} / ${product.unit}",
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold
+            )
             if (product.trackStock) {
                 Spacer(Modifier.height(4.dp))
                 val low = product.stockQty <= product.lowStockThreshold
                 Text(
-                    "Stock: ${product.stockQty}",
+                    "Stock: ${product.stockQty} ${product.unit}",
                     style = MaterialTheme.typography.labelSmall,
                     color = if (low) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                 )

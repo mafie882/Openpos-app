@@ -28,6 +28,9 @@ import com.openpos.app.util.ImageStore
 import com.openpos.app.util.rememberBarcodeScanner
 import kotlinx.coroutines.launch
 
+/** Common units of measurement; a product can also use a custom one typed in below. */
+val commonUnits = listOf("pcs", "kg", "g", "l", "ml", "box", "dozen", "pack", "m", "ft")
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProductEditScreen(
@@ -58,6 +61,7 @@ fun ProductEditScreen(
     var lowStockThreshold by remember { mutableStateOf("5") }
     var trackStock by remember { mutableStateOf(true) }
     var categoryId by remember { mutableStateOf<Long?>(null) }
+    var unit by remember { mutableStateOf("pcs") }
     var existing by remember { mutableStateOf<Product?>(null) }
 
     LaunchedEffect(productId) {
@@ -76,6 +80,7 @@ fun ProductEditScreen(
                 trackStock = p.trackStock
                 categoryId = p.categoryId
                 imageUri = p.imageUri
+                unit = p.unit
             }
             loaded = true
         }
@@ -178,6 +183,20 @@ fun ProductEditScreen(
             }
             Spacer(Modifier.height(10.dp))
 
+            Text("Unit of measurement", style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.height(6.dp))
+            androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(commonUnits) { u ->
+                    FilterChip(selected = unit == u, onClick = { unit = u }, label = { Text(u) })
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                unit, { unit = it }, label = { Text("Or type a custom unit") },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(10.dp))
+
             OutlinedTextField(
                 taxPercent, { taxPercent = it }, label = { Text("Tax %") },
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -235,7 +254,8 @@ fun ProductEditScreen(
                         trackStock = trackStock,
                         lowStockThreshold = lowStockThreshold.toDoubleOrNull() ?: 5.0,
                         isActive = true,
-                        imageUri = imageUri
+                        imageUri = imageUri,
+                        unit = unit.trim().ifBlank { "pcs" }
                     )
                     if (product.name.isBlank() || product.sellPrice <= 0.0) return@Button
                     vm.saveProduct(product) { onDone() }
