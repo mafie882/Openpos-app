@@ -2,6 +2,8 @@ package com.openpos.app.ui.cart
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Person
@@ -95,7 +97,12 @@ fun CheckoutScreen(
             )
         }
     ) { padding ->
-        Column(Modifier.padding(padding).padding(16.dp)) {
+        Column(
+            Modifier
+                .padding(padding)
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState())
+        ) {
             Text("Total due", style = MaterialTheme.typography.labelLarge)
             Text(Money.format(total), style = MaterialTheme.typography.displaySmall)
             Spacer(Modifier.height(20.dp))
