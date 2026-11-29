@@ -20,7 +20,26 @@ android {
         }
     }
 
+    signingConfigs {
+        getByName("debug") {
+            // Fixed, checked-in debug keystore so every CI build is signed
+            // with the SAME key. Without this, each GitHub Actions run
+            // generates a random throwaway debug key, and Android then
+            // refuses to install an "update" signed with a different key
+            // than what's already on the phone ("package conflicts with
+            // an existing package") — forcing a full uninstall/reinstall
+            // (and data loss) on every single update.
+            storeFile = file("../keystore/openpos-debug.keystore")
+            storePassword = "openpos123"
+            keyAlias = "openpos"
+            keyPassword = "openpos123"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
