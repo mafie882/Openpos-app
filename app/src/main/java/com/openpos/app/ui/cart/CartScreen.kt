@@ -1,18 +1,24 @@
 package com.openpos.app.ui.cart
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.openpos.app.data.ChargeLine
+import com.openpos.app.data.ChargeType
 import com.openpos.app.util.Money
 import com.openpos.app.util.trimZeros
 
@@ -26,6 +32,9 @@ fun CartScreen(
 ) {
     val lines by cartViewModel.lines
     var showHoldDialog by remember { mutableStateOf(false) }
+    var editingQtyIndex by remember { mutableStateOf<Int?>(null) }
+    var editingNoteIndex by remember { mutableStateOf<Int?>(null) }
+    var showAddCharge by remember { mutableStateOf(false) }
 
     if (showHoldDialog) {
         var label by remember { mutableStateOf("") }
@@ -48,6 +57,74 @@ fun CartScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showHoldDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    editingQtyIndex?.let { index ->
+        val line = lines.getOrNull(index)
+        if (line != null) {
+            var text by remember(index) { mutableStateOf(line.quantity.trimZeros()) }
+            AlertDialog(
+                onDismissRequest = { editingQtyIndex = null },
+                title = { Text("Quantity") },
+                text = {
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { text = it },
+                        label = { Text("Quantity (${line.unit})") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val qty = text.toDoubleOrNull()
+                        if (qty != null && qty > 0) cartViewModel.setQuantity(index, qty)
+                        editingQtyIndex = null
+                    }) { Text("Set") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { editingQtyIndex = null }) { Text("Cancel") }
+                }
+            )
+        }
+    }
+
+    editingNoteIndex?.let { index ->
+        val line = lines.getOrNull(index)
+        if (line != null) {
+            var text by remember(index) { mutableStateOf(line.note ?: "") }
+            AlertDialog(
+                onDismissRequest = { editingNoteIndex = null },
+                title = { Text("Description for ${line.name}") },
+                text = {
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { text = it },
+                        label = { Text("Shown on the printed/shared receipt") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        cartViewModel.setLineNote(index, text)
+                        editingNoteIndex = null
+                    }) { Text("Save") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { editingNoteIndex = null }) { Text("Cancel") }
+                }
+            )
+        }
+    }
+
+    if (showAddCharge) {
+        AddChargeDialog(
+            onDismiss = { showAddCharge = false },
+            onAdd = {
+                cartViewModel.addExtraCharge(it)
+                showAddCharge = false
             }
         )
     }
@@ -77,8 +154,11 @@ fun CartScreen(
                         TotalsRow("Subtotal", cartViewModel.subTotal)
                         TotalsRow("Tax", cartViewModel.taxTotal)
                         TotalsRow("Discount", -cartViewModel.orderDiscount)
+                        if (cartViewModel.extraCharges.isNotEmpty()) {
+                            TotalsRow("Extra charges", cartViewModel.extraChargesTotal)
+                        }
                         HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                        TotalsRow("Total", cartViewModel.grandTotal, bold = true)
+                        TotalsRow("Total", cartViewModel.rawTotal, bold = true)
                         Spacer(Modifier.height(12.dp))
                         Button(onClick = onCheckout, modifier = Modifier.fillMaxWidth()) {
                             Text("Proceed to checkout")
@@ -99,16 +179,37 @@ fun CartScreen(
                     ListItem(
                         headlineContent = { Text(line.name, fontWeight = FontWeight.Medium) },
                         supportingContent = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = {
-                                    cartViewModel.setQuantity(index, line.quantity - 1)
-                                }) { Text("–", style = MaterialTheme.typography.titleLarge) }
-                                Text(line.quantity.trimZeros(), modifier = Modifier.padding(horizontal = 8.dp))
-                                IconButton(onClick = {
-                                    cartViewModel.setQuantity(index, line.quantity + 1)
-                                }) { Text("+", style = MaterialTheme.typography.titleLarge) }
-                                Spacer(Modifier.width(8.dp))
-                                Text("× ${Money.format(line.unitPrice)}")
+                            Column {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(onClick = {
+                                        cartViewModel.setQuantity(index, line.quantity - 1)
+                                    }) { Text("–", style = MaterialTheme.typography.titleLarge) }
+                                    Text(
+                                        "${line.quantity.trimZeros()} ${line.unit}",
+                                        modifier = Modifier
+                                            .padding(horizontal = 4.dp)
+                                            .clickable { editingQtyIndex = index }
+                                    )
+                                    IconButton(onClick = {
+                                        cartViewModel.setQuantity(index, line.quantity + 1)
+                                    }) { Text("+", style = MaterialTheme.typography.titleLarge) }
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("× ${Money.format(line.unitPrice)}")
+                                    IconButton(onClick = { editingNoteIndex = index }) {
+                                        Icon(
+                                            Icons.Default.EditNote,
+                                            contentDescription = "Add description",
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                if (!line.note.isNullOrBlank()) {
+                                    Text(
+                                        line.note!!,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         },
                         trailingContent = {
@@ -122,9 +223,85 @@ fun CartScreen(
                     )
                     HorizontalDivider()
                 }
+
+                item {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Extra charges", style = MaterialTheme.typography.titleSmall)
+                        cartViewModel.extraCharges.forEachIndexed { i, charge ->
+                            Row(
+                                Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val desc = if (charge.type == ChargeType.PERCENT) {
+                                    "${charge.label} (${charge.value.trimZeros()}%)"
+                                } else {
+                                    charge.label
+                                }
+                                Text(desc)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(Money.format(charge.resolve(cartViewModel.subTotal)))
+                                    IconButton(onClick = { cartViewModel.removeExtraCharge(i) }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Remove charge")
+                                    }
+                                }
+                            }
+                        }
+                        TextButton(onClick = { showAddCharge = true }) {
+                            Text("+ Add charge (labour, delivery, VAT, …)")
+                        }
+                    }
+                }
             }
         }
     }
+}
+
+@Composable
+private fun AddChargeDialog(
+    onDismiss: () -> Unit,
+    onAdd: (ChargeLine) -> Unit
+) {
+    var label by remember { mutableStateOf("") }
+    var type by remember { mutableStateOf(ChargeType.FIXED) }
+    var value by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add extra charge") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    label, { label = it },
+                    label = { Text("Label (e.g. \"Labour\", \"Delivery\")") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = type == ChargeType.FIXED, onClick = { type = ChargeType.FIXED }, label = { Text("Fixed amount") })
+                    FilterChip(selected = type == ChargeType.PERCENT, onClick = { type = ChargeType.PERCENT }, label = { Text("% of subtotal") })
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value, { value = it },
+                    label = { Text(if (type == ChargeType.PERCENT) "Percent" else "Amount") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = label.isNotBlank() && (value.toDoubleOrNull() ?: 0.0) > 0,
+                onClick = {
+                    onAdd(ChargeLine(label.trim(), type, value.toDoubleOrNull() ?: 0.0))
+                }
+            ) { Text("Add") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }
 
 @Composable
