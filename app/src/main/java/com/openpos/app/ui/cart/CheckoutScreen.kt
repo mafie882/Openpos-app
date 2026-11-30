@@ -83,6 +83,12 @@ fun CheckoutScreen(
 
     LaunchedEffect(cartViewModel.lastCompletedSaleId) {
         cartViewModel.lastCompletedSaleId?.let { id ->
+            // Consume it immediately: otherwise the NEXT time this screen is
+            // entered (for a brand-new sale), this same leftover id from the
+            // previous sale was still sitting here, firing right away and
+            // taking the cashier straight to the OLD receipt instead of
+            // letting them finish the sale they're currently on.
+            cartViewModel.lastCompletedSaleId = null
             onComplete(id)
         }
     }

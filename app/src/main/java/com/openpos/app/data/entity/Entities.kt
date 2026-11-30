@@ -81,7 +81,13 @@ data class Sale(
      * than computed, negative = charged less. Kept separate from
      * discounts so reports stay honest about why the numbers don't match.
      */
-    val roundOffAdjustment: Double = 0.0
+    val roundOffAdjustment: Double = 0.0,
+    /** Which bank, when [paymentMethod] is a bank transfer — e.g. "Dutch-Bangla Bank". */
+    val bankName: String? = null,
+    /** How much of [total] is still owed (0 for a fully paid sale). */
+    val dueAmount: Double = 0.0,
+    /** Convenience flag: true once [dueAmount] reaches 0. A "credit sale" is one where this started false. */
+    val isPaid: Boolean = true
 )
 
 @Entity(
@@ -234,4 +240,24 @@ data class StaffUser(
     val role: String = "CASHIER", // "ADMIN" or "CASHIER"
     val isActive: Boolean = true,
     val createdAt: Long = System.currentTimeMillis()
+)
+
+/**
+ * A price quote for someone who just wants to know "how much would this
+ * cost" without buying right now. Deliberately separate from [Sale]: it
+ * never touches stock, payments, or reports — it's just a saved
+ * calculation you can show, share, or later turn into a real sale by
+ * loading it back into the cart. [linesJson] uses the same line-item
+ * shape as [HeldOrder] (see HeldOrderCodec).
+ */
+@Entity(tableName = "quotations")
+data class Quotation(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val quoteNo: String,
+    val linesJson: String,
+    val orderDiscount: Double = 0.0,
+    val customerName: String? = null,
+    val note: String? = null,
+    val createdAt: Long,
+    val extraChargesJson: String? = null
 )

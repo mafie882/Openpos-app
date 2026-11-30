@@ -67,6 +67,9 @@ interface SaleDao {
     @Query("SELECT * FROM sales ORDER BY createdAt DESC")
     fun observeAll(): Flow<List<Sale>>
 
+    @Query("SELECT * FROM sales WHERE dueAmount > 0 AND isVoided = 0 ORDER BY createdAt ASC")
+    fun observeDue(): Flow<List<Sale>>
+
     @Query("SELECT * FROM sales WHERE id = :id")
     suspend fun getById(id: Long): Sale?
 
@@ -237,6 +240,27 @@ interface RefundItemDao {
 
     @Insert
     suspend fun insertAll(items: List<RefundItem>)
+}
+
+@Dao
+interface QuotationDao {
+    @Query("SELECT * FROM quotations ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<Quotation>>
+
+    @Query("SELECT * FROM quotations ORDER BY createdAt DESC")
+    suspend fun getAll(): List<Quotation>
+
+    @Query("SELECT * FROM quotations WHERE id = :id")
+    suspend fun getById(id: Long): Quotation?
+
+    @Insert
+    suspend fun insert(quotation: Quotation): Long
+
+    @Insert
+    suspend fun insertAll(quotations: List<Quotation>)
+
+    @Delete
+    suspend fun delete(quotation: Quotation)
 }
 
 @Dao

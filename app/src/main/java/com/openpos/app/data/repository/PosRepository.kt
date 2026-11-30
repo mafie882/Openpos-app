@@ -99,7 +99,8 @@ class PosRepository(private val db: AppDatabase) {
         staffId: Long? = null,
         staffName: String? = null,
         extraCharges: List<ResolvedCharge> = emptyList(),
-        roundOffAdjustment: Double = 0.0
+        roundOffAdjustment: Double = 0.0,
+        bankName: String? = null
     ): Long {
         val subTotal = lines.sumOf { it.lineSubtotal }
         val taxAmount = lines.sumOf { it.lineTax }
@@ -107,6 +108,10 @@ class PosRepository(private val db: AppDatabase) {
         val total = (subTotal - discountAmount + taxAmount + extraChargesTotal + roundOffAdjustment)
             .coerceAtLeast(0.0)
         val invoiceNo = generateInvoiceNo()
+        // Paying less than the total is allowed on purpose — that's a
+        // credit/due sale, not an error. amountPaid is clamped so a typo
+        // can never create a *negative* due amount.
+        val dueAmount = (total - amountPaid).coerceAtLeast(0.0)
 
         val sale = Sale(
             invoiceNo = invoiceNo,
@@ -124,7 +129,10 @@ class PosRepository(private val db: AppDatabase) {
             staffId = staffId,
             staffName = staffName,
             extraChargesJson = if (extraCharges.isEmpty()) null else ChargeCodec.encode(extraCharges),
-            roundOffAdjustment = roundOffAdjustment
+            roundOffAdjustment = roundOffAdjustment,
+            bankName = bankName,
+            dueAmount = dueAmount,
+            isPaid = dueAmount <= 0.009
         )
         val saleId = db.saleDao().insert(sale)
 
@@ -173,6 +181,28 @@ class PosRepository(private val db: AppDatabase) {
     suspend fun salesBetween(from: Long, to: Long) = db.saleDao().getBetween(from, to)
     suspend fun allSales() = db.saleDao().getAll()
     suspend fun allSaleItems() = db.saleItemDao().getAll()
+
+    /** All sales still owed, oldest first — the "who owes us money" list. */
+    fun observeCreditSales(): Flow<List<Sale>> = db.saleDao().observeDue()
+
+    /**
+     * Records a payment against an outstanding credit sale. Reduces
+     * [Sale.dueAmount] and bumps [Sale.amountPaid]; flips [Sale.isPaid]
+     * once the due amount reaches zero. Never lets a payment push the
+     * due amount below zero.
+     */
+    suspend fun settlePayment(sale: Sale, amount: Double) {
+        val applied = amount.coerceIn(0.0, sale.dueAmount)
+        if (applied <= 0.0) return
+        val newDue = (sale.dueAmount - applied).coerceAtLeast(0.0)
+        db.saleDao().update(
+            sale.copy(
+                dueAmount = newDue,
+                amountPaid = sale.amountPaid + applied,
+                isPaid = newDue <= 0.009
+            )
+        )
+    }
 
     // ---- Expenses ----
     fun observeExpenses(): Flow<List<Expense>> = db.expenseDao().observeAll()
@@ -268,6 +298,12 @@ class PosRepository(private val db: AppDatabase) {
         }
     suspend fun deleteStaff(staff: StaffUser) = db.staffUserDao().delete(staff)
 
+    // ---- Quotations (price checks that never touch stock or reports) ----
+    fun observeQuotations(): Flow<List<Quotation>> = db.quotationDao().observeAll()
+    suspend fun getQuotation(id: Long) = db.quotationDao().getById(id)
+    suspend fun saveQuotation(quotation: Quotation): Long = db.quotationDao().insert(quotation)
+    suspend fun deleteQuotation(quotation: Quotation) = db.quotationDao().delete(quotation)
+
     // ---- Backup / restore (raw access for BackupManager) ----
     suspend fun wipeAndRestore(
         categories: List<Category>,
@@ -281,7 +317,8 @@ class PosRepository(private val db: AppDatabase) {
         heldOrders: List<HeldOrder> = emptyList(),
         refunds: List<Refund> = emptyList(),
         refundItems: List<RefundItem> = emptyList(),
-        staff: List<StaffUser> = emptyList()
+        staff: List<StaffUser> = emptyList(),
+        quotations: List<Quotation> = emptyList()
     ) = withContext(Dispatchers.IO) {
         // clearAllTables() is a blocking call, so this whole restore runs
         // off the main thread.
@@ -300,6 +337,7 @@ class PosRepository(private val db: AppDatabase) {
         db.refundDao().insertAll(refunds)
         db.refundItemDao().insertAll(refundItems)
         db.staffUserDao().insertAll(staff)
+        db.quotationDao().insertAll(quotations)
         Unit
     }
 

@@ -20,9 +20,10 @@ import com.openpos.app.data.entity.*
         HeldOrder::class,
         Refund::class,
         RefundItem::class,
-        StaffUser::class
+        StaffUser::class,
+        Quotation::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -38,6 +39,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun refundDao(): RefundDao
     abstract fun refundItemDao(): RefundItemDao
     abstract fun staffUserDao(): StaffUserDao
+    abstract fun quotationDao(): QuotationDao
 
     companion object {
         @Volatile private var INSTANCE: AppDatabase? = null

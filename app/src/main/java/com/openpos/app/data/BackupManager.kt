@@ -18,7 +18,7 @@ import java.io.InputStreamReader
 class BackupManager(private val repository: PosRepository) {
 
     data class BackupFile(
-        val formatVersion: Int = 3,
+        val formatVersion: Int = 4,
         val exportedAt: Long = System.currentTimeMillis(),
         val categories: List<Category>,
         val products: List<Product>,
@@ -31,7 +31,8 @@ class BackupManager(private val repository: PosRepository) {
         val heldOrders: List<HeldOrder> = emptyList(),
         val refunds: List<Refund> = emptyList(),
         val refundItems: List<RefundItem> = emptyList(),
-        val staff: List<StaffUser> = emptyList()
+        val staff: List<StaffUser> = emptyList(),
+        val quotations: List<Quotation> = emptyList()
     )
 
     private val gson = GsonBuilder().setPrettyPrinting().create()
@@ -49,7 +50,8 @@ class BackupManager(private val repository: PosRepository) {
             heldOrders = repository.rawDb().heldOrderDao().getAll(),
             refunds = repository.rawDb().refundDao().getAll(),
             refundItems = repository.rawDb().refundItemDao().getAll(),
-            staff = repository.allStaff()
+            staff = repository.allStaff(),
+            quotations = repository.rawDb().quotationDao().getAll()
         )
         withContext(Dispatchers.IO) {
             context.contentResolver.openOutputStream(uri)?.use { out ->
@@ -77,7 +79,8 @@ class BackupManager(private val repository: PosRepository) {
             heldOrders = backup.heldOrders,
             refunds = backup.refunds,
             refundItems = backup.refundItems,
-            staff = backup.staff
+            staff = backup.staff,
+            quotations = backup.quotations
         )
     }
 }
