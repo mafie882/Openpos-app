@@ -11,8 +11,10 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items as listItems
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.RequestQuote
 import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.*
@@ -41,7 +43,8 @@ fun ProductListScreen(
     onAddProduct: () -> Unit,
     onEditProduct: (Long) -> Unit,
     onOpenCategories: () -> Unit = {},
-    onOpenSalesHistory: () -> Unit = {}
+    onOpenSalesHistory: () -> Unit = {},
+    onOpenQuotations: () -> Unit = {}
 ) {
     val vm = appViewModel { app -> ProductViewModel(app.repository) }
     val allProducts by vm.products.collectAsState()
@@ -79,6 +82,15 @@ fun ProductListScreen(
                     IconButton(onClick = onOpenCategories) {
                         Icon(Icons.Default.Sell, contentDescription = "Categories")
                     }
+                    IconButton(onClick = onOpenQuotations) {
+                        Icon(Icons.Default.Description, contentDescription = "Saved quotations")
+                    }
+                    IconButton(onClick = {
+                        cartViewModel.isQuotationMode = true
+                        onOpenCart()
+                    }) {
+                        Icon(Icons.Default.RequestQuote, contentDescription = "New quotation")
+                    }
                 }
             )
         },
@@ -101,7 +113,13 @@ fun ProductListScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.ShoppingCart, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
-                            Text("${cartViewModel.itemCount.toInt()} item(s) in cart", fontWeight = FontWeight.Medium)
+                            Text(
+                                if (cartViewModel.isQuotationMode)
+                                    "${cartViewModel.itemCount.toInt()} item(s) in quotation"
+                                else
+                                    "${cartViewModel.itemCount.toInt()} item(s) in cart",
+                                fontWeight = FontWeight.Medium
+                            )
                         }
                         Text(Money.format(cartViewModel.grandTotal), fontWeight = FontWeight.Bold)
                     }

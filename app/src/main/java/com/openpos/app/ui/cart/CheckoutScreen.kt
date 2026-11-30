@@ -17,7 +17,8 @@ import com.openpos.app.ui.customers.CustomerViewModel
 import com.openpos.app.util.Money
 import com.openpos.app.util.trimZeros
 
-private val paymentMethods = listOf("Cash", "Card", "Mobile payment", "Other")
+private val paymentMethods = listOf("Cash", "Card", "Bank transfer", "Mobile payment", "Other")
+private val commonBanks = listOf("Dutch-Bangla Bank", "BRAC Bank", "Islami Bank", "Sonali Bank", "City Bank")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -31,8 +32,10 @@ fun CheckoutScreen(
     var discountText by remember { mutableStateOf(if (cartViewModel.orderDiscount == 0.0) "" else cartViewModel.orderDiscount.toString()) }
     var amountPaidText by remember { mutableStateOf("") }
     var selectedMethod by remember { mutableStateOf(paymentMethods.first()) }
+    var bankName by remember { mutableStateOf("") }
     var customerName by remember { mutableStateOf(cartViewModel.customerName) }
     var showCustomerPicker by remember { mutableStateOf(false) }
+    var isDueSale by remember { mutableStateOf(false) }
 
     if (showCustomerPicker) {
         AlertDialog(
@@ -184,17 +187,56 @@ fun CheckoutScreen(
                     )
                 }
             }
+
+            if (selectedMethod == "Bank transfer") {
+                Spacer(Modifier.height(12.dp))
+                Text("Which bank?", style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    commonBanks.forEach { bank ->
+                        FilterChip(
+                            selected = bankName == bank,
+                            onClick = { bankName = bank },
+                            label = { Text(bank) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = bankName,
+                    onValueChange = { bankName = it },
+                    label = { Text("Bank name") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+
+            Text("Payment status", style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = !isDueSale, onClick = { isDueSale = false }, label = { Text("Paid in full") })
+                FilterChip(selected = isDueSale, onClick = { isDueSale = true }, label = { Text("Due / credit") })
+            }
             Spacer(Modifier.height(16.dp))
 
             OutlinedTextField(
                 value = amountPaidText,
                 onValueChange = { amountPaidText = it },
-                label = { Text("Amount received") },
+                label = { Text(if (isDueSale) "Amount received now (optional)" else "Amount received") },
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(8.dp))
-            Text("Change due: ${Money.format(change)}", style = MaterialTheme.typography.titleMedium)
+            if (isDueSale) {
+                val due = (total - amountPaid).coerceAtLeast(0.0)
+                Text(
+                    "Due after this sale: ${Money.format(due)}",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.error
+                )
+            } else {
+                Text("Change due: ${Money.format(change)}", style = MaterialTheme.typography.titleMedium)
+            }
 
             cartViewModel.errorMessage?.let {
                 Spacer(Modifier.height(8.dp))
@@ -205,10 +247,21 @@ fun CheckoutScreen(
             Button(
                 onClick = {
                     cartViewModel.errorMessage = null
-                    // Non-cash methods (card/mobile/other) are assumed to be charged
-                    // for the exact total; only cash tracks an amount tendered/change.
-                    val paid = if (selectedMethod == "Cash") amountPaid else total
-                    cartViewModel.checkout(paid, selectedMethod)
+                    // Non-cash, paid-in-full methods are assumed to be charged
+                    // for the exact total; only cash tracks an amount tendered/
+                    // change. A due/credit sale always uses whatever was typed
+                    // (0 if left blank), since the whole point is to accept less.
+                    val paid = when {
+                        isDueSale -> amountPaid
+                        selectedMethod == "Cash" -> amountPaid
+                        else -> total
+                    }
+                    cartViewModel.checkout(
+                        amountPaid = paid,
+                        paymentMethod = selectedMethod,
+                        allowDue = isDueSale,
+                        bankName = if (selectedMethod == "Bank transfer") bankName else null
+                    )
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {

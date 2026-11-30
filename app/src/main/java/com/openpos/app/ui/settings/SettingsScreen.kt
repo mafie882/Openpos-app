@@ -4,31 +4,96 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.openpos.app.data.SettingsPrefs
+import com.openpos.app.ui.cart.CartViewModel
+import com.openpos.app.ui.common.appViewModel
 import com.openpos.app.ui.common.openPosApp
+import com.openpos.app.ui.staff.StaffViewModel
 import com.openpos.app.util.Money
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
+    cartViewModel: CartViewModel,
     onOpenCustomers: () -> Unit = {},
     onOpenStaff: () -> Unit = {},
+    onOpenCreditSales: () -> Unit = {},
     onLockNow: () -> Unit = {}
 ) {
     val app = openPosApp()
+    val staffVm = appViewModel { a -> StaffViewModel(a.repository) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var currencySymbol by remember { mutableStateOf(Money.symbol) }
+    var businessName by remember { mutableStateOf(SettingsPrefs.businessName(context)) }
+    var businessAddress by remember { mutableStateOf(SettingsPrefs.businessAddress(context)) }
+    var businessPhone by remember { mutableStateOf(SettingsPrefs.businessPhone(context)) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
     var requireStaffPin by remember { mutableStateOf(SettingsPrefs.requireStaffPin(context)) }
+
+    // Admin-only sensitive settings (business details, currency, staff
+    // accounts, backup/restore). When staff PIN is off, there's only one
+    // person using this app, so everything is open. When it's on, a
+    // CASHIER needs an ADMIN's PIN to get in here — entered once per visit
+    // to this screen, not stored anywhere.
+    var adminUnlockedThisVisit by remember { mutableStateOf(false) }
+    var showAdminPinDialog by remember { mutableStateOf(false) }
+    var adminPinError by remember { mutableStateOf<String?>(null) }
+    val isAdmin = !requireStaffPin || cartViewModel.loggedInStaffRole == "ADMIN" || adminUnlockedThisVisit
+
+    if (showAdminPinDialog) {
+        var pin by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showAdminPinDialog = false },
+            title = { Text("Admin PIN required") },
+            text = {
+                Column {
+                    Text("These settings are restricted to admins. Ask an admin to enter their PIN.")
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = pin,
+                        onValueChange = { pin = it.filter { c -> c.isDigit() }.take(8); adminPinError = null },
+                        label = { Text("Admin PIN") },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    adminPinError?.let {
+                        Spacer(Modifier.height(6.dp))
+                        Text(it, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        val staff = staffVm.byPin(pin)
+                        if (staff != null && staff.role == "ADMIN") {
+                            adminUnlockedThisVisit = true
+                            showAdminPinDialog = false
+                        } else {
+                            adminPinError = "Incorrect PIN, or that PIN isn't an admin account."
+                        }
+                    }
+                }) { Text("Unlock") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAdminPinDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -48,17 +113,17 @@ fun SettingsScreen(
     }
 
     Scaffold(topBar = { TopAppBar(title = { Text("Settings") }) }) { padding ->
-        Column(Modifier.padding(padding).padding(16.dp)) {
-            Text("Currency symbol", style = MaterialTheme.typography.titleMedium)
+        Column(
+            Modifier
+                .padding(padding)
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState())
+        ) {
+            Text("Credit sales", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = currencySymbol,
-                onValueChange = {
-                    currencySymbol = it
-                    Money.symbol = it.ifBlank { "$" }
-                },
-                modifier = Modifier.fillMaxWidth(0.4f)
-            )
+            OutlinedButton(onClick = onOpenCreditSales, modifier = Modifier.fillMaxWidth()) {
+                Text("View who owes money (due / credit sales)")
+            }
 
             Spacer(Modifier.height(32.dp))
             HorizontalDivider()
@@ -74,65 +139,135 @@ fun SettingsScreen(
             HorizontalDivider()
             Spacer(Modifier.height(16.dp))
 
-            Text("Staff accounts", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "Optional, off by default. A local PIN only — there is no " +
-                    "internet login involved.",
-                style = MaterialTheme.typography.bodySmall
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(
-                    checked = requireStaffPin,
-                    onCheckedChange = {
-                        requireStaffPin = it
-                        SettingsPrefs.setRequireStaffPin(context, it)
-                    }
-                )
-                Spacer(Modifier.width(8.dp))
-                Text("Require staff PIN to use this app")
-            }
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = onOpenStaff, modifier = Modifier.fillMaxWidth()) {
-                Text("Manage staff")
-            }
-            if (requireStaffPin) {
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(onClick = onLockNow, modifier = Modifier.fillMaxWidth()) {
-                    Text("Lock now / switch user")
+            if (!isAdmin) {
+                // Everything below this point is admin-only.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Lock, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Admin settings are locked", style = MaterialTheme.typography.titleMedium)
                 }
-            }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Currency, business details, staff accounts, and backup/restore " +
+                        "need an admin PIN.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(onClick = { showAdminPinDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Unlock with admin PIN")
+                }
+                Spacer(Modifier.height(16.dp))
+            } else {
+                Text("Currency symbol", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = currencySymbol,
+                    onValueChange = {
+                        currencySymbol = it
+                        Money.symbol = it.ifBlank { "$" }
+                        SettingsPrefs.setCurrencySymbol(context, it)
+                    },
+                    modifier = Modifier.fillMaxWidth(0.4f)
+                )
 
-            Spacer(Modifier.height(32.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(32.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(16.dp))
 
-            Text("Backup & restore", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "This app has no account and no cloud sync. Everything is stored only " +
-                    "on this device. Use these buttons to save a backup file yourself, " +
-                    "or move your data to a new phone.",
-                style = MaterialTheme.typography.bodySmall
-            )
-            Spacer(Modifier.height(16.dp))
+                Text("Business details", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Printed on the header of every bill.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = businessName,
+                    onValueChange = { businessName = it; SettingsPrefs.setBusinessName(context, it) },
+                    label = { Text("Business name") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = businessAddress,
+                    onValueChange = { businessAddress = it; SettingsPrefs.setBusinessAddress(context, it) },
+                    label = { Text("Address") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = businessPhone,
+                    onValueChange = { businessPhone = it; SettingsPrefs.setBusinessPhone(context, it) },
+                    label = { Text("Phone") },
+                    modifier = Modifier.fillMaxWidth()
+                )
 
-            Button(
-                onClick = { exportLauncher.launch("openpos-backup-${System.currentTimeMillis()}.json") },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Export backup file") }
+                Spacer(Modifier.height(32.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(16.dp))
 
-            Spacer(Modifier.height(10.dp))
+                Text("Staff accounts", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Optional, off by default. A local PIN only — there is no " +
+                        "internet login involved. Admins get full access to these " +
+                        "settings; cashiers only get the Sell screen until an admin " +
+                        "unlocks this page for them.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(
+                        checked = requireStaffPin,
+                        onCheckedChange = {
+                            requireStaffPin = it
+                            SettingsPrefs.setRequireStaffPin(context, it)
+                        }
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Require staff PIN to use this app")
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = onOpenStaff, modifier = Modifier.fillMaxWidth()) {
+                    Text("Manage staff")
+                }
+                if (requireStaffPin) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = onLockNow, modifier = Modifier.fillMaxWidth()) {
+                        Text("Lock now / switch user")
+                    }
+                }
 
-            OutlinedButton(
-                onClick = { importLauncher.launch(arrayOf("application/json")) },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Import backup file") }
+                Spacer(Modifier.height(32.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(16.dp))
 
-            statusMessage?.let {
-                Spacer(Modifier.height(12.dp))
-                Text(it, color = MaterialTheme.colorScheme.primary)
+                Text("Backup & restore", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "This app has no account and no cloud sync. Everything is stored only " +
+                        "on this device. Use these buttons to save a backup file yourself, " +
+                        "or move your data to a new phone.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(Modifier.height(16.dp))
+
+                Button(
+                    onClick = { exportLauncher.launch("openpos-backup-${System.currentTimeMillis()}.json") },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Export backup file") }
+
+                Spacer(Modifier.height(10.dp))
+
+                OutlinedButton(
+                    onClick = { importLauncher.launch(arrayOf("application/json")) },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Import backup file") }
+
+                statusMessage?.let {
+                    Spacer(Modifier.height(12.dp))
+                    Text(it, color = MaterialTheme.colorScheme.primary)
+                }
             }
 
             Spacer(Modifier.height(32.dp))
@@ -143,6 +278,7 @@ fun SettingsScreen(
                     "No login, no subscription, no feature is ever locked behind payment.",
                 style = MaterialTheme.typography.bodySmall
             )
+            Spacer(Modifier.height(24.dp))
         }
     }
 

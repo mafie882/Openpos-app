@@ -30,7 +30,9 @@ import com.openpos.app.ui.expenses.ExpenseListScreen
 import com.openpos.app.ui.inventory.InventoryScreen
 import com.openpos.app.ui.products.ProductEditScreen
 import com.openpos.app.ui.products.ProductListScreen
+import com.openpos.app.ui.quotations.QuotationsListScreen
 import com.openpos.app.ui.reports.ReportsScreen
+import com.openpos.app.ui.sales.CreditSalesScreen
 import com.openpos.app.ui.sales.ReceiptScreen
 import com.openpos.app.ui.sales.SalesHistoryScreen
 import com.openpos.app.ui.settings.SettingsScreen
@@ -102,7 +104,8 @@ fun OpenPosNavGraph() {
                     onAddProduct = { navController.navigate(Screen.ProductEdit.create(0)) },
                     onEditProduct = { id -> navController.navigate(Screen.ProductEdit.create(id)) },
                     onOpenCategories = { navController.navigate(Screen.Categories.route) },
-                    onOpenSalesHistory = { navController.navigate(Screen.SalesHistory.route) }
+                    onOpenSalesHistory = { navController.navigate(Screen.SalesHistory.route) },
+                    onOpenQuotations = { navController.navigate(Screen.Quotations.route) }
                 )
             }
             composable(Screen.ProductEdit.route) { backStackEntry ->
@@ -165,12 +168,27 @@ fun OpenPosNavGraph() {
             }
             composable(Screen.Settings.route) {
                 SettingsScreen(
+                    cartViewModel = cartViewModel,
                     onOpenCustomers = { navController.navigate(Screen.Customers.route) },
                     onOpenStaff = { navController.navigate(Screen.Staff.route) },
+                    onOpenCreditSales = { navController.navigate(Screen.CreditSales.route) },
                     onLockNow = {
                         cartViewModel.logOutStaff()
                         navController.navigate(Screen.Products.route) { popUpTo(Screen.Products.route) }
                     }
+                )
+            }
+            composable(Screen.Quotations.route) {
+                QuotationsListScreen(
+                    cartViewModel = cartViewModel,
+                    onBack = { navController.popBackStack() },
+                    onConvertToSale = { navController.navigate(Screen.Cart.route) }
+                )
+            }
+            composable(Screen.CreditSales.route) {
+                CreditSalesScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenReceipt = { id -> navController.navigate(Screen.Receipt.create(id)) }
                 )
             }
             composable(Screen.Staff.route) {

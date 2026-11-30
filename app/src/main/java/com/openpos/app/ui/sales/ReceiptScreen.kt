@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.openpos.app.data.ChargeCodec
+import com.openpos.app.data.SettingsPrefs
 import com.openpos.app.data.entity.Sale
 import com.openpos.app.data.entity.SaleItem
 import com.openpos.app.data.repository.PosRepository
@@ -26,6 +27,7 @@ import com.openpos.app.util.BtPrinter
 import com.openpos.app.util.DateFmt
 import com.openpos.app.util.EscPos
 import com.openpos.app.util.Money
+import com.openpos.app.util.NumberToWords
 import com.openpos.app.util.trimZeros
 import kotlinx.coroutines.launch
 
@@ -71,7 +73,14 @@ fun ReceiptScreen(saleId: Long, onDone: () -> Unit) {
                 onPrinterChosen = { address ->
                     showPrinterPicker = false
                     scope.launch {
-                        val bytes = EscPos.buildReceipt("OpenPOS", s, items)
+                        val businessName = SettingsPrefs.businessName(context).ifBlank { "OpenPOS" }
+                        val bytes = EscPos.buildReceipt(
+                            businessName,
+                            s,
+                            items,
+                            businessAddress = SettingsPrefs.businessAddress(context),
+                            businessPhone = SettingsPrefs.businessPhone(context)
+                        )
                         val result = BtPrinter.print(context, address, bytes)
                         val msg = if (result.isSuccess) "Sent to printer" else "Couldn't reach printer"
                         android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
@@ -104,7 +113,7 @@ fun ReceiptScreen(saleId: Long, onDone: () -> Unit) {
                     OutlinedButton(
                         onClick = {
                             sale?.let { s ->
-                                val text = buildReceiptText(s, items)
+                                val text = buildReceiptText(context, s, items)
                                 val intent = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
                                     putExtra(Intent.EXTRA_TEXT, text)
@@ -134,8 +143,18 @@ fun ReceiptScreen(saleId: Long, onDone: () -> Unit) {
             }
             return@Scaffold
         }
+        val businessName = remember { SettingsPrefs.businessName(context) }
+        val businessAddress = remember { SettingsPrefs.businessAddress(context) }
+        val businessPhone = remember { SettingsPrefs.businessPhone(context) }
+
         LazyColumn(Modifier.padding(padding).padding(16.dp)) {
             item {
+                if (businessName.isNotBlank()) {
+                    Text(businessName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    if (businessAddress.isNotBlank()) Text(businessAddress, style = MaterialTheme.typography.bodySmall)
+                    if (businessPhone.isNotBlank()) Text(businessPhone, style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(8.dp))
+                }
                 Text(s.invoiceNo, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(DateFmt.full(s.createdAt), style = MaterialTheme.typography.bodySmall)
                 if (!s.customerName.isNullOrBlank()) {
@@ -179,9 +198,32 @@ fun ReceiptScreen(saleId: Long, onDone: () -> Unit) {
                 }
                 HorizontalDivider(Modifier.padding(vertical = 6.dp))
                 ReceiptTotalRow("Total", s.total, bold = true)
-                ReceiptTotalRow("Paid (${s.paymentMethod})", s.amountPaid)
+                Text(
+                    "In words: ${NumberToWords.amountInWords(s.total)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(4.dp))
+                val methodLabel = if (!s.bankName.isNullOrBlank()) "${s.paymentMethod} (${s.bankName})" else s.paymentMethod
+                ReceiptTotalRow("Paid ($methodLabel)", s.amountPaid)
                 if (s.changeDue > 0) ReceiptTotalRow("Change", s.changeDue)
                 if (s.refundedAmount > 0) ReceiptTotalRow("Refunded", -s.refundedAmount)
+                if (!s.isPaid) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "DUE: ${Money.format(s.dueAmount)}",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                } else {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "PAID IN FULL",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
                 Spacer(Modifier.height(24.dp))
                 Text(
                     "Thank you!",
@@ -202,10 +244,20 @@ private fun ReceiptTotalRow(label: String, amount: Double, bold: Boolean = false
     }
 }
 
-private fun buildReceiptText(sale: Sale, items: List<SaleItem>): String {
+private fun buildReceiptText(context: android.content.Context, sale: Sale, items: List<SaleItem>): String {
     val sb = StringBuilder()
+    val businessName = SettingsPrefs.businessName(context)
+    val businessAddress = SettingsPrefs.businessAddress(context)
+    val businessPhone = SettingsPrefs.businessPhone(context)
+    if (businessName.isNotBlank()) {
+        sb.appendLine(businessName)
+        if (businessAddress.isNotBlank()) sb.appendLine(businessAddress)
+        if (businessPhone.isNotBlank()) sb.appendLine(businessPhone)
+        sb.appendLine()
+    }
     sb.appendLine(sale.invoiceNo)
     sb.appendLine(DateFmt.full(sale.createdAt))
+    if (!sale.customerName.isNullOrBlank()) sb.appendLine("Customer: ${sale.customerName}")
     sb.appendLine("------------------------------")
     items.forEach {
         sb.appendLine("${it.productName}  x${it.quantity.trimZeros()}${it.unit}  ${Money.format(it.quantity * it.unitPrice - it.lineDiscount)}")
@@ -222,7 +274,14 @@ private fun buildReceiptText(sale: Sale, items: List<SaleItem>): String {
         sb.appendLine("Round off: ${Money.format(sale.roundOffAdjustment)}")
     }
     sb.appendLine("Total: ${Money.format(sale.total)}")
-    sb.appendLine("Paid (${sale.paymentMethod}): ${Money.format(sale.amountPaid)}")
+    sb.appendLine("In words: ${NumberToWords.amountInWords(sale.total)}")
+    val methodLabel = if (!sale.bankName.isNullOrBlank()) "${sale.paymentMethod} (${sale.bankName})" else sale.paymentMethod
+    sb.appendLine("Paid ($methodLabel): ${Money.format(sale.amountPaid)}")
+    if (!sale.isPaid) {
+        sb.appendLine("DUE: ${Money.format(sale.dueAmount)}")
+    } else {
+        sb.appendLine("PAID IN FULL")
+    }
     sb.appendLine("Thank you!")
     return sb.toString()
 }

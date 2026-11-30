@@ -37,7 +37,13 @@ object EscPos {
         write(GS); write('V'.code); write(1) // partial cut; ignored harmlessly if unsupported
     }
 
-    fun buildReceipt(storeName: String, sale: Sale, items: List<SaleItem>): ByteArray {
+    fun buildReceipt(
+        storeName: String,
+        sale: Sale,
+        items: List<SaleItem>,
+        businessAddress: String? = null,
+        businessPhone: String? = null
+    ): ByteArray {
         val out = ByteArrayOutputStream()
         out.write(ESC); out.write('@'.code) // init
 
@@ -45,8 +51,11 @@ object EscPos {
         out.bold(true)
         out.line(storeName)
         out.bold(false)
+        if (!businessAddress.isNullOrBlank()) out.line(businessAddress)
+        if (!businessPhone.isNullOrBlank()) out.line(businessPhone)
         out.line(sale.invoiceNo)
         out.line(DateFmt.full(sale.createdAt))
+        if (!sale.customerName.isNullOrBlank()) out.line("Customer: ${sale.customerName}")
         out.align(false)
         out.line("-".repeat(LINE_WIDTH))
 
@@ -73,9 +82,18 @@ object EscPos {
         out.bold(true)
         out.line(totalRow("TOTAL", Money.format(sale.total)))
         out.bold(false)
-        out.line(totalRow("Paid (${sale.paymentMethod})", Money.format(sale.amountPaid)))
+        out.line("(${NumberToWords.amountInWords(sale.total)})")
+        val methodLabel = if (!sale.bankName.isNullOrBlank()) "${sale.paymentMethod}(${sale.bankName})" else sale.paymentMethod
+        out.line(totalRow("Paid ($methodLabel)", Money.format(sale.amountPaid)))
         if (sale.changeDue > 0) out.line(totalRow("Change", Money.format(sale.changeDue)))
         if (sale.refundedAmount > 0) out.line(totalRow("Refunded", "-" + Money.format(sale.refundedAmount)))
+        if (!sale.isPaid) {
+            out.bold(true)
+            out.line(totalRow("DUE", Money.format(sale.dueAmount)))
+            out.bold(false)
+        } else {
+            out.line("** PAID IN FULL **")
+        }
 
         out.align(true)
         out.line()

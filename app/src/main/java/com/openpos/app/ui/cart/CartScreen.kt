@@ -129,19 +129,25 @@ fun CartScreen(
         )
     }
 
+    val quotationMode = cartViewModel.isQuotationMode
+
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Cart") },
+                title = { Text(if (quotationMode) "New quotation" else "Cart") },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Back") }
                 },
                 actions = {
-                    IconButton(onClick = onOpenHeldOrders) {
-                        Icon(Icons.Default.PauseCircle, contentDescription = "Held orders")
+                    if (!quotationMode) {
+                        IconButton(onClick = onOpenHeldOrders) {
+                            Icon(Icons.Default.PauseCircle, contentDescription = "Held orders")
+                        }
                     }
                     if (lines.isNotEmpty()) {
-                        TextButton(onClick = { showHoldDialog = true }) { Text("Hold") }
+                        if (!quotationMode) {
+                            TextButton(onClick = { showHoldDialog = true }) { Text("Hold") }
+                        }
                         TextButton(onClick = { cartViewModel.clearCart() }) { Text("Clear") }
                     }
                 }
@@ -160,8 +166,17 @@ fun CartScreen(
                         HorizontalDivider(Modifier.padding(vertical = 6.dp))
                         TotalsRow("Total", cartViewModel.rawTotal, bold = true)
                         Spacer(Modifier.height(12.dp))
-                        Button(onClick = onCheckout, modifier = Modifier.fillMaxWidth()) {
-                            Text("Proceed to checkout")
+                        if (quotationMode) {
+                            Button(
+                                onClick = { cartViewModel.saveAsQuotation(onDone = onBack) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Save quotation")
+                            }
+                        } else {
+                            Button(onClick = onCheckout, modifier = Modifier.fillMaxWidth()) {
+                                Text("Proceed to checkout")
+                            }
                         }
                     }
                 }

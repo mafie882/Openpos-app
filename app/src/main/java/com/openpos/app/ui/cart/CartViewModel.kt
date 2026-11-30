@@ -47,6 +47,10 @@ class CartViewModel(private val repository: PosRepository) : ViewModel() {
     var lastCompletedSaleId by mutableStateOf<Long?>(null)
     var errorMessage by mutableStateOf<String?>(null)
 
+    // True while the current cart is being built as a price-check
+    // quotation rather than a real sale — see saveAsQuotation().
+    var isQuotationMode by mutableStateOf(false)
+
     // Named extra charges — delivery fee, labour, transport, VAT, etc.
     // Each is either a percentage of the goods subtotal or a flat amount.
     var extraCharges by mutableStateOf<List<ChargeLine>>(emptyList())
@@ -163,6 +167,78 @@ class CartViewModel(private val repository: PosRepository) : ViewModel() {
         note = ""
         extraCharges = emptyList()
         roundOffAdjustment = 0.0
+        isQuotationMode = false
+    }
+
+    /**
+     * Saves the current cart as a [com.openpos.app.data.entity.Quotation] —
+     * a price check for someone who's just asking, not buying. Never
+     * touches stock, payments, or staff attribution. Clears the cart
+     * afterwards, same as completing a real sale.
+     */
+    fun saveAsQuotation(onDone: () -> Unit = {}) {
+        if (lines.value.isEmpty()) {
+            errorMessage = "Nothing to quote yet — add a product first."
+            return
+        }
+        val dtoLines = lines.value.map {
+            HeldLineDto(
+                productId = it.product?.id,
+                name = it.name,
+                quantity = it.quantity,
+                unitPrice = it.unitPrice,
+                unitCost = it.unitCost,
+                taxPercent = it.taxPercent,
+                lineDiscount = it.lineDiscount,
+                unit = it.unit,
+                note = it.note
+            )
+        }
+        viewModelScope.launch {
+            val quoteNo = "QUO-" + System.currentTimeMillis().toString().takeLast(8)
+            repository.saveQuotation(
+                com.openpos.app.data.entity.Quotation(
+                    quoteNo = quoteNo,
+                    linesJson = HeldOrderCodec.encode(dtoLines),
+                    orderDiscount = orderDiscount,
+                    customerName = customerName.ifBlank { null },
+                    note = note.ifBlank { null },
+                    createdAt = System.currentTimeMillis(),
+                    extraChargesJson = if (extraCharges.isEmpty()) null else ChargeCodec.encodeLines(extraCharges)
+                )
+            )
+            clearCart()
+            onDone()
+        }
+    }
+
+    /** Loads a saved quotation back into the active cart so it can be turned into a real sale. */
+    fun loadQuotationIntoCart(quotation: com.openpos.app.data.entity.Quotation, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            val dtoLines = HeldOrderCodec.decode(quotation.linesJson)
+            val restored = dtoLines.map { dto ->
+                val product = dto.productId?.let { repository.getProduct(it) }
+                CartLineUi(
+                    product = product,
+                    name = dto.name,
+                    quantity = dto.quantity,
+                    unitPrice = dto.unitPrice,
+                    unitCost = dto.unitCost,
+                    taxPercent = dto.taxPercent,
+                    lineDiscount = dto.lineDiscount,
+                    unit = dto.unit,
+                    note = dto.note
+                )
+            }
+            lines.value = restored
+            orderDiscount = quotation.orderDiscount
+            customerName = quotation.customerName ?: ""
+            note = quotation.note ?: ""
+            extraCharges = ChargeCodec.decodeLines(quotation.extraChargesJson)
+            roundOffAdjustment = 0.0
+            isQuotationMode = false
+            onDone()
+        }
     }
 
     /** Snapshots the current cart into [com.openpos.app.data.entity.HeldOrder] and clears it. */
@@ -230,12 +306,23 @@ class CartViewModel(private val repository: PosRepository) : ViewModel() {
         }
     }
 
-    fun checkout(amountPaid: Double, paymentMethod: String) {
+    /**
+     * @param allowDue when false (the default), paying less than the total
+     * is rejected as a mistake. When true (the cashier explicitly marked
+     * this sale as "Due / credit"), an underpayment is accepted and the
+     * shortfall is recorded as [com.openpos.app.data.entity.Sale.dueAmount].
+     */
+    fun checkout(
+        amountPaid: Double,
+        paymentMethod: String,
+        allowDue: Boolean = false,
+        bankName: String? = null
+    ) {
         if (lines.value.isEmpty()) {
             errorMessage = "Cart is empty."
             return
         }
-        if (amountPaid < grandTotal) {
+        if (!allowDue && amountPaid < grandTotal) {
             errorMessage = "Amount paid is less than the total due."
             return
         }
@@ -265,7 +352,8 @@ class CartViewModel(private val repository: PosRepository) : ViewModel() {
                 staffId = loggedInStaffId,
                 staffName = loggedInStaffName,
                 extraCharges = resolvedCharges,
-                roundOffAdjustment = roundOffAdjustment
+                roundOffAdjustment = roundOffAdjustment,
+                bankName = bankName?.ifBlank { null }
             )
             lastCompletedSaleId = saleId
             clearCart()
