@@ -56,6 +56,7 @@ object EscPos {
         out.line(sale.invoiceNo)
         out.line(DateFmt.full(sale.createdAt))
         if (!sale.customerName.isNullOrBlank()) out.line("Customer: ${sale.customerName}")
+        if (!sale.staffName.isNullOrBlank()) out.line("Staff: ${sale.staffName}")
         out.align(false)
         out.line("-".repeat(LINE_WIDTH))
 

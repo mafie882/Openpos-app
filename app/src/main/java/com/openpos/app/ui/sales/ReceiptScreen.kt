@@ -160,6 +160,9 @@ fun ReceiptScreen(saleId: Long, onDone: () -> Unit) {
                 if (!s.customerName.isNullOrBlank()) {
                     Text("Customer: ${s.customerName}")
                 }
+                if (!s.staffName.isNullOrBlank()) {
+                    Text("Staff: ${s.staffName}")
+                }
                 Spacer(Modifier.height(16.dp))
                 HorizontalDivider()
             }
@@ -258,6 +261,7 @@ private fun buildReceiptText(context: android.content.Context, sale: Sale, items
     sb.appendLine(sale.invoiceNo)
     sb.appendLine(DateFmt.full(sale.createdAt))
     if (!sale.customerName.isNullOrBlank()) sb.appendLine("Customer: ${sale.customerName}")
+    if (!sale.staffName.isNullOrBlank()) sb.appendLine("Staff: ${sale.staffName}")
     sb.appendLine("------------------------------")
     items.forEach {
         sb.appendLine("${it.productName}  x${it.quantity.trimZeros()}${it.unit}  ${Money.format(it.quantity * it.unitPrice - it.lineDiscount)}")

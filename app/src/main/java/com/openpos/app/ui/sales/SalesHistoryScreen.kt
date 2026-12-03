@@ -29,7 +29,12 @@ fun SalesHistoryScreen(onOpenReceipt: (Long) -> Unit) {
                 items(sales, key = { it.id }) { sale ->
                     ListItem(
                         headlineContent = { Text(sale.invoiceNo, fontWeight = FontWeight.Medium) },
-                        supportingContent = { Text(DateFmt.full(sale.createdAt)) },
+                        supportingContent = {
+                            Column {
+                                Text(DateFmt.full(sale.createdAt))
+                                sale.staffName?.takeIf { it.isNotBlank() }?.let { Text("Staff: $it") }
+                            }
+                        },
                         trailingContent = { Text(Money.format(sale.total), fontWeight = FontWeight.Bold) },
                         modifier = Modifier.clickable { onOpenReceipt(sale.id) }
                     )
