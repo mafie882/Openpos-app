@@ -5,8 +5,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.openpos.app.data.ChargeCodec
 import com.openpos.app.data.repository.PosRepository
 import com.openpos.app.util.DateFmt
+import com.openpos.app.util.Money
 import kotlinx.coroutines.launch
 
 enum class ReportRange(val label: String, val days: Int) {
@@ -43,6 +45,44 @@ class ReportsViewModel(private val repository: PosRepository) : ViewModel() {
     fun selectRange(newRange: ReportRange) {
         range = newRange
         load()
+    }
+
+    /** Builds a flat table (header row + one row per sale) for the current range, for exporting. */
+    suspend fun buildReportRows(): List<List<String>> {
+        val days = range.days
+        val from = DateFmt.daysAgo(days - 1)
+        val to = System.currentTimeMillis()
+        val sales = repository.salesBetween(from, to)
+
+        val header = listOf(
+            "Invoice", "Date", "Customer", "Staff", "Payment method", "Bank",
+            "Subtotal", "Discount", "Tax", "Extra charges", "Round off",
+            "Total", "Paid", "Due", "Status"
+        )
+        val rows = mutableListOf(header)
+        sales.forEach { s ->
+            val extraTotal = ChargeCodec.decode(s.extraChargesJson).sumOf { it.amount }
+            rows.add(
+                listOf(
+                    s.invoiceNo,
+                    DateFmt.full(s.createdAt),
+                    s.customerName ?: "",
+                    s.staffName ?: "",
+                    s.paymentMethod,
+                    s.bankName ?: "",
+                    Money.format(s.subTotal),
+                    Money.format(s.discountAmount),
+                    Money.format(s.taxAmount),
+                    Money.format(extraTotal),
+                    Money.format(s.roundOffAdjustment),
+                    Money.format(s.total),
+                    Money.format(s.amountPaid),
+                    Money.format(s.dueAmount),
+                    if (s.isPaid) "Paid" else "Due"
+                )
+            )
+        }
+        return rows
     }
 
     private fun load() {

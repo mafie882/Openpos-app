@@ -109,6 +109,10 @@ dependencies {
     // Android 13+; falls back to the legacy picker on older versions).
     implementation("androidx.activity:activity-ktx:1.9.1")
 
+    // Password-protected (AES) zip for exported reports — a pure-Java
+    // library, no native code, works fine on Android.
+    implementation("net.lingala.zip4j:zip4j:2.11.5")
+
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 

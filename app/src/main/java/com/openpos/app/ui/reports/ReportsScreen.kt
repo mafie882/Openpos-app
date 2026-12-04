@@ -1,5 +1,7 @@
 package com.openpos.app.ui.reports
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -12,18 +14,123 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.openpos.app.ui.common.appViewModel
 import com.openpos.app.util.Money
+import com.openpos.app.util.ReportExport
+import kotlinx.coroutines.launch
+import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReportsScreen() {
     val vm = appViewModel { app -> ReportsViewModel(app.repository) }
     val summary = vm.summary
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Reports") }) }) { padding ->
+    var showExportDialog by remember { mutableStateOf(false) }
+    var pendingBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var exporting by remember { mutableStateOf(false) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("*/*")
+    ) { uri ->
+        val bytes = pendingBytes
+        if (uri != null && bytes != null) {
+            context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+        }
+        pendingBytes = null
+    }
+
+    if (showExportDialog) {
+        var format by remember { mutableStateOf("xlsx") }
+        var password by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { if (!exporting) showExportDialog = false },
+            title = { Text("Export sales report") },
+            text = {
+                Column {
+                    Text("Covers the currently selected period: ${vm.range.label}.")
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = format == "xlsx", onClick = { format = "xlsx" }, label = { Text("Excel") })
+                        FilterChip(selected = format == "docx", onClick = { format = "docx" }, label = { Text("Word") })
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("Password (optional)") },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        if (password.isBlank())
+                            "No password: file opens normally in Excel/Word."
+                        else
+                            "A password-protected .zip will be created — share that, not the file inside it. Whoever opens it needs this exact password.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    if (exporting) {
+                        Spacer(Modifier.height(10.dp))
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !exporting,
+                    onClick = {
+                        exporting = true
+                        scope.launch {
+                            val rows = vm.buildReportRows()
+                            val title = "Sales report (${vm.range.label})"
+                            val rawBytes = if (format == "xlsx") {
+                                ReportExport.buildXlsx("Sales", rows)
+                            } else {
+                                ReportExport.buildDocx(title, rows)
+                            }
+                            val baseName = "openpos-sales-${System.currentTimeMillis()}"
+                            val suggestedName: String
+                            if (password.isNotBlank()) {
+                                val innerName = if (format == "xlsx") "$baseName.xlsx" else "$baseName.docx"
+                                val zipOut = File(context.cacheDir, "$baseName.zip")
+                                ReportExport.writePasswordProtectedZip(zipOut, innerName, rawBytes, password)
+                                pendingBytes = zipOut.readBytes()
+                                zipOut.delete()
+                                suggestedName = "$baseName.zip"
+                            } else {
+                                pendingBytes = rawBytes
+                                suggestedName = if (format == "xlsx") "$baseName.xlsx" else "$baseName.docx"
+                            }
+                            exporting = false
+                            showExportDialog = false
+                            exportLauncher.launch(suggestedName)
+                        }
+                    }
+                ) { Text("Export") }
+            },
+            dismissButton = {
+                TextButton(enabled = !exporting, onClick = { showExportDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Reports") },
+                actions = {
+                    TextButton(onClick = { showExportDialog = true }) { Text("Export") }
+                }
+            )
+        }
+    ) { padding ->
         Column(
             Modifier
                 .padding(padding)

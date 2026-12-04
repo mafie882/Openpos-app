@@ -29,7 +29,16 @@ fun SalesHistoryScreen(onOpenReceipt: (Long) -> Unit) {
                 items(sales, key = { it.id }) { sale ->
                     ListItem(
                         headlineContent = { Text(sale.invoiceNo, fontWeight = FontWeight.Medium) },
-                        supportingContent = { Text(DateFmt.full(sale.createdAt)) },
+                        supportingContent = {
+                            Column {
+                                Text(DateFmt.full(sale.createdAt))
+                                val extras = listOfNotNull(
+                                    sale.staffName?.let { "Sold by $it" },
+                                    if (!sale.isPaid) "Due: ${Money.format(sale.dueAmount)}" else null
+                                )
+                                if (extras.isNotEmpty()) Text(extras.joinToString(" · "))
+                            }
+                        },
                         trailingContent = { Text(Money.format(sale.total), fontWeight = FontWeight.Bold) },
                         modifier = Modifier.clickable { onOpenReceipt(sale.id) }
                     )
