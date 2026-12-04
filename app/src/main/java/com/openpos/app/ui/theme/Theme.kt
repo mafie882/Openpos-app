@@ -4,42 +4,76 @@ import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
-val Blue80 = Color(0xFF90CAF9)
-val Blue40 = Color(0xFF1565C0)
-val Green40 = Color(0xFF2E7D32)
-val Amber40 = Color(0xFFF9A825)
-val Red40 = Color(0xFFC62828)
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
-private val LightColors = lightColorScheme(
-    primary = Blue40,
-    secondary = Green40,
-    tertiary = Amber40,
-    error = Red40
-)
+enum class AccentPreset(val label: String, val swatch: Color) {
+    DYNAMIC("Dynamic (from wallpaper)", Color(0xFF1565C0)),
+    BLUE("Blue", Color(0xFF1565C0)),
+    GREEN("Green", Color(0xFF2E7D32)),
+    PURPLE("Purple", Color(0xFF6A1B9A)),
+    ORANGE("Orange", Color(0xFFE65100)),
+    RED("Red", Color(0xFFC62828)),
+    TEAL("Teal", Color(0xFF00695C))
+}
 
-private val DarkColors = darkColorScheme(
-    primary = Blue80,
-    secondary = Green40,
-    tertiary = Amber40,
-    error = Red40
+/**
+ * Live, in-memory theme selection — read by [OpenPosTheme] everywhere in
+ * the app. Changing these two properties recomposes the whole app
+ * immediately; SettingsScreen is responsible for also persisting them via
+ * SettingsPrefs so the choice survives a restart (see OpenPosApp.onCreate,
+ * which loads the saved values into this object at launch).
+ */
+object ThemeState {
+    var mode by mutableStateOf(ThemeMode.SYSTEM)
+    var preset by mutableStateOf(AccentPreset.BLUE)
+}
+
+private val Red40 = Color(0xFFC62828)
+private val Red80 = Color(0xFFEF9A9A)
+
+private data class SchemePair(val light: ColorScheme, val dark: ColorScheme)
+
+private fun schemeFor(primaryLight: Color, primaryDark: Color, secondary: Color, tertiary: Color): SchemePair =
+    SchemePair(
+        light = lightColorScheme(primary = primaryLight, secondary = secondary, tertiary = tertiary, error = Red40),
+        dark = darkColorScheme(primary = primaryDark, secondary = secondary, tertiary = tertiary, error = Red80)
+    )
+
+private val presetSchemes: Map<AccentPreset, SchemePair> = mapOf(
+    AccentPreset.BLUE to schemeFor(Color(0xFF1565C0), Color(0xFF90CAF9), Color(0xFF2E7D32), Color(0xFFF9A825)),
+    AccentPreset.GREEN to schemeFor(Color(0xFF2E7D32), Color(0xFF81C995), Color(0xFF1565C0), Color(0xFFF9A825)),
+    AccentPreset.PURPLE to schemeFor(Color(0xFF6A1B9A), Color(0xFFCE93D8), Color(0xFF00897B), Color(0xFFF9A825)),
+    AccentPreset.ORANGE to schemeFor(Color(0xFFE65100), Color(0xFFFFB74D), Color(0xFF00695C), Color(0xFF5E35B1)),
+    AccentPreset.RED to schemeFor(Color(0xFFC62828), Color(0xFFEF9A9A), Color(0xFF00695C), Color(0xFFF9A825)),
+    AccentPreset.TEAL to schemeFor(Color(0xFF00695C), Color(0xFF80CBC4), Color(0xFF5E35B1), Color(0xFFF9A825))
 )
 
 @Composable
-fun OpenPosTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = true,
-    content: @Composable () -> Unit
-) {
+fun OpenPosTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        darkTheme -> DarkColors
-        else -> LightColors
+    val systemDark = isSystemInDarkTheme()
+    val darkTheme = when (ThemeState.mode) {
+        ThemeMode.SYSTEM -> systemDark
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
     }
+
+    val colorScheme = when {
+        ThemeState.preset == AccentPreset.DYNAMIC && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        ThemeState.preset == AccentPreset.DYNAMIC ->
+            // Dynamic color needs Android 12+; fall back to the blue preset on older phones.
+            presetSchemes.getValue(AccentPreset.BLUE).let { if (darkTheme) it.dark else it.light }
+        else ->
+            presetSchemes.getValue(ThemeState.preset).let { if (darkTheme) it.dark else it.light }
+    }
+
     MaterialTheme(
         colorScheme = colorScheme,
         typography = Typography,

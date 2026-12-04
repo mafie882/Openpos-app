@@ -1,6 +1,8 @@
 package com.openpos.app.data
 
 import android.content.Context
+import com.openpos.app.ui.theme.AccentPreset
+import com.openpos.app.ui.theme.ThemeMode
 
 /**
  * A handful of local app preferences — plain SharedPreferences, never
@@ -15,6 +17,8 @@ object SettingsPrefs {
     private const val KEY_BUSINESS_ADDRESS = "business_address"
     private const val KEY_BUSINESS_PHONE = "business_phone"
     private const val KEY_BANK_NAMES = "bank_names"
+    private const val KEY_THEME_MODE = "theme_mode"
+    private const val KEY_ACCENT_PRESET = "accent_preset"
 
     private val defaultBankNames = listOf(
         "Dutch-Bangla Bank", "BRAC Bank", "Islami Bank", "Sonali Bank", "City Bank"
@@ -74,5 +78,21 @@ object SettingsPrefs {
     fun setBankNames(context: Context, names: List<String>) {
         val cleaned = names.map { it.trim() }.filter { it.isNotBlank() }.distinct()
         prefs(context).edit().putString(KEY_BANK_NAMES, cleaned.joinToString(SEP)).apply()
+    }
+
+    fun themeMode(context: Context): ThemeMode =
+        runCatching { ThemeMode.valueOf(prefs(context).getString(KEY_THEME_MODE, null) ?: "") }
+            .getOrDefault(ThemeMode.SYSTEM)
+
+    fun setThemeMode(context: Context, mode: ThemeMode) {
+        prefs(context).edit().putString(KEY_THEME_MODE, mode.name).apply()
+    }
+
+    fun accentPreset(context: Context): AccentPreset =
+        runCatching { AccentPreset.valueOf(prefs(context).getString(KEY_ACCENT_PRESET, null) ?: "") }
+            .getOrDefault(AccentPreset.BLUE)
+
+    fun setAccentPreset(context: Context, preset: AccentPreset) {
+        prefs(context).edit().putString(KEY_ACCENT_PRESET, preset.name).apply()
     }
 }

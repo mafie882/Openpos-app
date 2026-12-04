@@ -5,6 +5,7 @@ import com.openpos.app.data.AppDatabase
 import com.openpos.app.data.BackupManager
 import com.openpos.app.data.SettingsPrefs
 import com.openpos.app.data.repository.PosRepository
+import com.openpos.app.ui.theme.ThemeState
 import com.openpos.app.util.Money
 
 /**
@@ -24,5 +25,9 @@ class OpenPosApp : Application() {
         // Currency symbol is a persisted setting, not just an in-memory
         // default — load it once here so it doesn't reset to "$" every launch.
         Money.symbol = SettingsPrefs.currencySymbol(this)
+        // Same idea for the chosen theme — in-memory by default, loaded
+        // from the persisted setting here so it survives app restarts.
+        ThemeState.mode = SettingsPrefs.themeMode(this)
+        ThemeState.preset = SettingsPrefs.accentPreset(this)
     }
 }

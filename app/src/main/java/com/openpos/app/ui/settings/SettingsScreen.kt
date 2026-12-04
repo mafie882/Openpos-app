@@ -17,11 +17,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import com.openpos.app.data.SettingsPrefs
 import com.openpos.app.ui.cart.CartViewModel
 import com.openpos.app.ui.common.appViewModel
 import com.openpos.app.ui.common.openPosApp
 import com.openpos.app.ui.staff.StaffViewModel
+import com.openpos.app.ui.theme.AccentPreset
+import com.openpos.app.ui.theme.ThemeMode
+import com.openpos.app.ui.theme.ThemeState
 import com.openpos.app.util.Money
 import kotlinx.coroutines.launch
 
@@ -123,6 +133,64 @@ fun SettingsScreen(
                 .padding(16.dp)
                 .verticalScroll(rememberScrollState())
         ) {
+            Text("Appearance", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ThemeMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = ThemeState.mode == mode,
+                        onClick = {
+                            ThemeState.mode = mode
+                            SettingsPrefs.setThemeMode(context, mode)
+                        },
+                        label = { Text(mode.name.lowercase().replaceFirstChar { it.uppercase() }) }
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text("Accent color", style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                AccentPreset.entries.forEach { preset ->
+                    val selected = ThemeState.preset == preset
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(preset.swatch)
+                                .border(
+                                    width = if (selected) 3.dp else 0.dp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    shape = CircleShape
+                                )
+                                .clickable {
+                                    ThemeState.preset = preset
+                                    SettingsPrefs.setAccentPreset(context, preset)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (selected) {
+                                Icon(Icons.Default.Check, contentDescription = null, tint = Color.White)
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            preset.label.substringBefore(" ("),
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(32.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(16.dp))
+
             Text("Credit sales", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
             OutlinedButton(onClick = onOpenCreditSales, modifier = Modifier.fillMaxWidth()) {
