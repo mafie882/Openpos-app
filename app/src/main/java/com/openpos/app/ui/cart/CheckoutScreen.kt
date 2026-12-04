@@ -10,15 +10,16 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.openpos.app.data.SettingsPrefs
 import com.openpos.app.ui.common.appViewModel
 import com.openpos.app.ui.customers.CustomerViewModel
 import com.openpos.app.util.Money
 import com.openpos.app.util.trimZeros
 
 private val paymentMethods = listOf("Cash", "Card", "Bank transfer", "Mobile payment", "Other")
-private val commonBanks = listOf("Dutch-Bangla Bank", "BRAC Bank", "Islami Bank", "Sonali Bank", "City Bank")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -29,6 +30,8 @@ fun CheckoutScreen(
 ) {
     val customerVm = appViewModel { app -> CustomerViewModel(app.repository) }
     val savedCustomers by customerVm.customers.collectAsState()
+    val context = LocalContext.current
+    val commonBanks = remember { SettingsPrefs.bankNames(context) }
     var discountText by remember { mutableStateOf(if (cartViewModel.orderDiscount == 0.0) "" else cartViewModel.orderDiscount.toString()) }
     var amountPaidText by remember { mutableStateOf("") }
     var selectedMethod by remember { mutableStateOf(paymentMethods.first()) }

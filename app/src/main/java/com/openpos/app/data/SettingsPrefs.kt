@@ -14,6 +14,11 @@ object SettingsPrefs {
     private const val KEY_BUSINESS_NAME = "business_name"
     private const val KEY_BUSINESS_ADDRESS = "business_address"
     private const val KEY_BUSINESS_PHONE = "business_phone"
+    private const val KEY_BANK_NAMES = "bank_names"
+
+    private val defaultBankNames = listOf(
+        "Dutch-Bangla Bank", "BRAC Bank", "Islami Bank", "Sonali Bank", "City Bank"
+    )
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -52,5 +57,22 @@ object SettingsPrefs {
 
     fun setBusinessPhone(context: Context, value: String) {
         prefs(context).edit().putString(KEY_BUSINESS_PHONE, value).apply()
+    }
+
+    private const val SEP = "\u0001"
+
+    /** The editable list of bank names shown as quick-pick chips at checkout. */
+    fun bankNames(context: Context): List<String> {
+        val raw = prefs(context).getString(KEY_BANK_NAMES, null)
+        return if (raw == null) {
+            defaultBankNames
+        } else {
+            raw.split(SEP).filter { it.isNotBlank() }
+        }
+    }
+
+    fun setBankNames(context: Context, names: List<String>) {
+        val cleaned = names.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        prefs(context).edit().putString(KEY_BANK_NAMES, cleaned.joinToString(SEP)).apply()
     }
 }

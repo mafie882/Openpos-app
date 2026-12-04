@@ -3,10 +3,12 @@ package com.openpos.app.ui.settings
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -43,6 +45,8 @@ fun SettingsScreen(
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
     var requireStaffPin by remember { mutableStateOf(SettingsPrefs.requireStaffPin(context)) }
+    var bankNames by remember { mutableStateOf(SettingsPrefs.bankNames(context)) }
+    var newBankText by remember { mutableStateOf("") }
 
     // Admin-only sensitive settings (business details, currency, staff
     // accounts, backup/restore). When staff PIN is off, there's only one
@@ -206,6 +210,44 @@ fun SettingsScreen(
                 HorizontalDivider()
                 Spacer(Modifier.height(16.dp))
 
+                Text("Bank names", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Shown as quick-pick buttons at checkout when payment is \"Bank transfer\". " +
+                        "Edit this list to match the banks you actually deal with.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(Modifier.height(8.dp))
+                FlowRowBanks(
+                    banks = bankNames,
+                    onRemove = { bank ->
+                        bankNames = bankNames - bank
+                        SettingsPrefs.setBankNames(context, bankNames)
+                    }
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = newBankText,
+                        onValueChange = { newBankText = it },
+                        label = { Text("Add a bank") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(onClick = {
+                        if (newBankText.isNotBlank()) {
+                            bankNames = bankNames + newBankText.trim()
+                            SettingsPrefs.setBankNames(context, bankNames)
+                            newBankText = ""
+                        }
+                    }) { Text("Add") }
+                }
+
+                Spacer(Modifier.height(32.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(16.dp))
+
                 Text("Staff accounts", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -300,5 +342,32 @@ fun SettingsScreen(
                 TextButton(onClick = { pendingImportUri = null }) { Text("Cancel") }
             }
         )
+    }
+}
+
+@Composable
+private fun FlowRowBanks(banks: List<String>, onRemove: (String) -> Unit) {
+    if (banks.isEmpty()) {
+        Text("No banks added yet.", style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        banks.forEach { bank ->
+            InputChip(
+                selected = false,
+                onClick = {},
+                label = { Text(bank) },
+                trailingIcon = {
+                    IconButton(onClick = { onRemove(bank) }, modifier = Modifier.size(18.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "Remove $bank", modifier = Modifier.size(14.dp))
+                    }
+                }
+            )
+        }
     }
 }
