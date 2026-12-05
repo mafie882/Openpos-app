@@ -13,7 +13,9 @@ import java.io.ByteArrayOutputStream
 object EscPos {
     private const val ESC = 0x1B
     private const val GS = 0x1D
-    private const val LINE_WIDTH = 32
+
+    /** Characters per line at normal font size — the standard figures for each common paper width. */
+    fun lineWidthFor(paperWidthMm: Int): Int = if (paperWidthMm >= 80) 48 else 32
 
     private fun ByteArrayOutputStream.text(s: String) {
         write(s.toByteArray(Charsets.UTF_8))
@@ -42,8 +44,10 @@ object EscPos {
         sale: Sale,
         items: List<SaleItem>,
         businessAddress: String? = null,
-        businessPhone: String? = null
+        businessPhone: String? = null,
+        paperWidthMm: Int = 58
     ): ByteArray {
+        val lineWidth = lineWidthFor(paperWidthMm)
         val out = ByteArrayOutputStream()
         out.write(ESC); out.write('@'.code) // init
 
@@ -58,39 +62,39 @@ object EscPos {
         if (!sale.customerName.isNullOrBlank()) out.line("Customer: ${sale.customerName}")
         if (!sale.staffName.isNullOrBlank()) out.line("Served by: ${sale.staffName}")
         out.align(false)
-        out.line("-".repeat(LINE_WIDTH))
+        out.line("-".repeat(lineWidth))
 
         items.forEach { item ->
             val lineTotal = item.quantity * item.unitPrice - item.lineDiscount
             out.line(item.productName)
             val left = "  ${item.quantity.trimZeros()}${item.unit} x ${Money.format(item.unitPrice)}"
-            out.line(left + padStart(Money.format(lineTotal), (LINE_WIDTH - left.length).coerceAtLeast(0)))
+            out.line(left + padStart(Money.format(lineTotal), (lineWidth - left.length).coerceAtLeast(0)))
             if (!item.note.isNullOrBlank()) {
                 out.line("  ${item.note}")
             }
         }
 
-        out.line("-".repeat(LINE_WIDTH))
-        out.line(totalRow("Subtotal", Money.format(sale.subTotal)))
-        if (sale.discountAmount > 0) out.line(totalRow("Discount", "-" + Money.format(sale.discountAmount)))
-        out.line(totalRow("Tax", Money.format(sale.taxAmount)))
+        out.line("-".repeat(lineWidth))
+        out.line(totalRow("Subtotal", Money.format(sale.subTotal), lineWidth))
+        if (sale.discountAmount > 0) out.line(totalRow("Discount", "-" + Money.format(sale.discountAmount), lineWidth))
+        out.line(totalRow("Tax", Money.format(sale.taxAmount), lineWidth))
         ChargeCodec.decode(sale.extraChargesJson).forEach { charge ->
-            out.line(totalRow(charge.label, Money.format(charge.amount)))
+            out.line(totalRow(charge.label, Money.format(charge.amount), lineWidth))
         }
         if (sale.roundOffAdjustment != 0.0) {
-            out.line(totalRow("Round off", (if (sale.roundOffAdjustment > 0) "+" else "") + Money.format(sale.roundOffAdjustment)))
+            out.line(totalRow("Round off", (if (sale.roundOffAdjustment > 0) "+" else "") + Money.format(sale.roundOffAdjustment), lineWidth))
         }
         out.bold(true)
-        out.line(totalRow("TOTAL", Money.format(sale.total)))
+        out.line(totalRow("TOTAL", Money.format(sale.total), lineWidth))
         out.bold(false)
         out.line("(${NumberToWords.amountInWords(sale.total)})")
         val methodLabel = if (!sale.bankName.isNullOrBlank()) "${sale.paymentMethod}(${sale.bankName})" else sale.paymentMethod
-        out.line(totalRow("Paid ($methodLabel)", Money.format(sale.amountPaid)))
-        if (sale.changeDue > 0) out.line(totalRow("Change", Money.format(sale.changeDue)))
-        if (sale.refundedAmount > 0) out.line(totalRow("Refunded", "-" + Money.format(sale.refundedAmount)))
+        out.line(totalRow("Paid ($methodLabel)", Money.format(sale.amountPaid), lineWidth))
+        if (sale.changeDue > 0) out.line(totalRow("Change", Money.format(sale.changeDue), lineWidth))
+        if (sale.refundedAmount > 0) out.line(totalRow("Refunded", "-" + Money.format(sale.refundedAmount), lineWidth))
         if (!sale.isPaid) {
             out.bold(true)
-            out.line(totalRow("DUE", Money.format(sale.dueAmount)))
+            out.line(totalRow("DUE", Money.format(sale.dueAmount), lineWidth))
             out.bold(false)
         } else {
             out.line("** PAID IN FULL **")
@@ -103,8 +107,8 @@ object EscPos {
         return out.toByteArray()
     }
 
-    private fun totalRow(label: String, value: String): String =
-        label + padStart(value, (LINE_WIDTH - label.length).coerceAtLeast(0))
+    private fun totalRow(label: String, value: String, lineWidth: Int): String =
+        label + padStart(value, (lineWidth - label.length).coerceAtLeast(0))
 
     private fun padStart(value: String, totalPad: Int): String {
         val pad = totalPad - value.length

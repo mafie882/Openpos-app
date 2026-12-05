@@ -23,6 +23,7 @@ import com.openpos.app.data.entity.Sale
 import com.openpos.app.data.entity.SaleItem
 import com.openpos.app.data.repository.PosRepository
 import com.openpos.app.ui.common.appViewModel
+import com.openpos.app.util.A4Printer
 import com.openpos.app.util.BtPrinter
 import com.openpos.app.util.DateFmt
 import com.openpos.app.util.EscPos
@@ -41,6 +42,7 @@ fun ReceiptScreen(saleId: Long, onDone: () -> Unit) {
     var items by remember { mutableStateOf<List<SaleItem>>(emptyList()) }
     var alreadyRefunded by remember { mutableStateOf<Map<Long, Double>>(emptyMap()) }
     var showRefundDialog by remember { mutableStateOf(false) }
+    var showPrintMethodDialog by remember { mutableStateOf(false) }
     var showPrinterPicker by remember { mutableStateOf(false) }
     var refreshTrigger by remember { mutableStateOf(0) }
 
@@ -66,6 +68,39 @@ fun ReceiptScreen(saleId: Long, onDone: () -> Unit) {
         }
     }
 
+    if (showPrintMethodDialog) {
+        sale?.let { s ->
+            AlertDialog(
+                onDismissRequest = { showPrintMethodDialog = false },
+                title = { Text("How do you want to print?") },
+                text = {
+                    Column {
+                        Text(
+                            "Thermal printer uses a small 58mm or 80mm paper roll over " +
+                                "Bluetooth. Full page works with a regular printer — Wi-Fi, " +
+                                "USB, or \"Save as PDF\" — on normal A4 paper.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showPrintMethodDialog = false
+                        val businessName = SettingsPrefs.businessName(context).ifBlank { "OpenPOS" }
+                        val html = buildReceiptHtml(context, businessName, s, items)
+                        A4Printer.printHtml(context, s.invoiceNo, html)
+                    }) { Text("Full page (A4)") }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        showPrintMethodDialog = false
+                        showPrinterPicker = true
+                    }) { Text("Thermal printer") }
+                }
+            )
+        }
+    }
+
     if (showPrinterPicker) {
         sale?.let { s ->
             PrinterPickerDialog(
@@ -79,7 +114,8 @@ fun ReceiptScreen(saleId: Long, onDone: () -> Unit) {
                             s,
                             items,
                             businessAddress = SettingsPrefs.businessAddress(context),
-                            businessPhone = SettingsPrefs.businessPhone(context)
+                            businessPhone = SettingsPrefs.businessPhone(context),
+                            paperWidthMm = SettingsPrefs.paperWidthMm(context)
                         )
                         val result = BtPrinter.print(context, address, bytes)
                         val msg = if (result.isSuccess) "Sent to printer" else "Couldn't reach printer"
@@ -95,7 +131,7 @@ fun ReceiptScreen(saleId: Long, onDone: () -> Unit) {
             TopAppBar(
                 title = { Text("Receipt") },
                 actions = {
-                    IconButton(onClick = { showPrinterPicker = true }) {
+                    IconButton(onClick = { showPrintMethodDialog = true }) {
                         Icon(Icons.Default.Print, contentDescription = "Print receipt")
                     }
                     val canRefund = sale?.let { it.refundedAmount < it.total } ?: false
@@ -288,6 +324,108 @@ private fun buildReceiptText(context: android.content.Context, sale: Sale, items
     }
     sb.appendLine("Thank you!")
     return sb.toString()
+}
+
+private fun escapeHtml(s: String): String = s
+    .replace("&", "&amp;")
+    .replace("<", "&lt;")
+    .replace(">", "&gt;")
+
+/** Builds a simple, printer-agnostic A4/full-page HTML invoice (see [com.openpos.app.util.A4Printer]). */
+private fun buildReceiptHtml(context: android.content.Context, businessName: String, sale: Sale, items: List<SaleItem>): String {
+    val businessAddress = SettingsPrefs.businessAddress(context)
+    val businessPhone = SettingsPrefs.businessPhone(context)
+    val extraCharges = ChargeCodec.decode(sale.extraChargesJson)
+    val methodLabel = if (!sale.bankName.isNullOrBlank()) "${sale.paymentMethod} (${sale.bankName})" else sale.paymentMethod
+
+    val itemRows = items.joinToString("") { item ->
+        val lineTotal = item.quantity * item.unitPrice - item.lineDiscount
+        val note = if (!item.note.isNullOrBlank()) "<div class=\"note\">${escapeHtml(item.note)}</div>" else ""
+        """
+        <tr>
+          <td>${escapeHtml(item.productName)}$note</td>
+          <td class="num">${item.quantity.trimZeros()} ${escapeHtml(item.unit)}</td>
+          <td class="num">${Money.format(item.unitPrice)}</td>
+          <td class="num">${Money.format(lineTotal)}</td>
+        </tr>
+        """.trimIndent()
+    }
+
+    val extraRows = extraCharges.joinToString("") { charge ->
+        "<tr><td colspan=\"3\" class=\"label\">${escapeHtml(charge.label)}</td><td class=\"num\">${Money.format(charge.amount)}</td></tr>"
+    }
+
+    val statusBanner = if (sale.isPaid) {
+        "<div class=\"status paid\">PAID IN FULL</div>"
+    } else {
+        "<div class=\"status due\">DUE: ${Money.format(sale.dueAmount)}</div>"
+    }
+
+    return """
+        <!DOCTYPE html>
+        <html>
+        <head>
+        <meta charset="utf-8">
+        <style>
+          body { font-family: sans-serif; color: #111; padding: 24px; }
+          .header { text-align: center; margin-bottom: 24px; }
+          .header h1 { margin: 0 0 4px 0; font-size: 22px; }
+          .header .muted { color: #555; font-size: 13px; }
+          .meta { display: flex; justify-content: space-between; margin-bottom: 16px; font-size: 14px; }
+          table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
+          th, td { padding: 8px 6px; border-bottom: 1px solid #ddd; font-size: 14px; text-align: left; }
+          th { border-bottom: 2px solid #111; }
+          td.num, th.num { text-align: right; }
+          td.label { text-align: right; color: #444; }
+          .note { font-size: 12px; color: #666; }
+          .totals { width: 320px; margin-left: auto; }
+          .totals td { border: none; padding: 4px 6px; }
+          .totals .grand td { font-weight: bold; font-size: 16px; border-top: 2px solid #111; }
+          .words { font-size: 12px; color: #555; text-align: right; margin-bottom: 8px; }
+          .status { text-align: right; font-weight: bold; margin-top: 8px; }
+          .status.paid { color: #2e7d32; }
+          .status.due { color: #c62828; }
+          .footer { text-align: center; margin-top: 32px; color: #555; font-size: 13px; }
+        </style>
+        </head>
+        <body>
+          <div class="header">
+            ${if (businessName.isNotBlank()) "<h1>${escapeHtml(businessName)}</h1>" else ""}
+            ${if (businessAddress.isNotBlank()) "<div class=\"muted\">${escapeHtml(businessAddress)}</div>" else ""}
+            ${if (businessPhone.isNotBlank()) "<div class=\"muted\">${escapeHtml(businessPhone)}</div>" else ""}
+          </div>
+          <div class="meta">
+            <div>
+              <div><strong>Invoice:</strong> ${escapeHtml(sale.invoiceNo)}</div>
+              <div><strong>Date:</strong> ${DateFmt.full(sale.createdAt)}</div>
+              ${if (!sale.customerName.isNullOrBlank()) "<div><strong>Customer:</strong> ${escapeHtml(sale.customerName)}</div>" else ""}
+            </div>
+            <div>
+              ${if (!sale.staffName.isNullOrBlank()) "<div><strong>Served by:</strong> ${escapeHtml(sale.staffName)}</div>" else ""}
+              <div><strong>Payment:</strong> ${escapeHtml(methodLabel)}</div>
+            </div>
+          </div>
+          <table>
+            <thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Amount</th></tr></thead>
+            <tbody>$itemRows</tbody>
+          </table>
+          <table class="totals">
+            <tr><td class="label">Subtotal</td><td class="num">${Money.format(sale.subTotal)}</td></tr>
+            ${if (sale.discountAmount > 0) "<tr><td class=\"label\">Discount</td><td class=\"num\">-${Money.format(sale.discountAmount)}</td></tr>" else ""}
+            <tr><td class="label">Tax</td><td class="num">${Money.format(sale.taxAmount)}</td></tr>
+            $extraRows
+            ${if (sale.roundOffAdjustment != 0.0) "<tr><td class=\"label\">Round off</td><td class=\"num\">${Money.format(sale.roundOffAdjustment)}</td></tr>" else ""}
+            <tr class="grand"><td class="label">TOTAL</td><td class="num">${Money.format(sale.total)}</td></tr>
+            <tr><td class="label">Paid</td><td class="num">${Money.format(sale.amountPaid)}</td></tr>
+            ${if (sale.changeDue > 0) "<tr><td class=\"label\">Change</td><td class=\"num\">${Money.format(sale.changeDue)}</td></tr>" else ""}
+            ${if (sale.refundedAmount > 0) "<tr><td class=\"label\">Refunded</td><td class=\"num\">-${Money.format(sale.refundedAmount)}</td></tr>" else ""}
+          </table>
+          <div class="words">In words: ${escapeHtml(NumberToWords.amountInWords(sale.total))}</div>
+          $statusBanner
+          <div class="footer">Thank you!</div>
+        </body>
+        </html>
+    """.trimIndent()
 }
 
 /**

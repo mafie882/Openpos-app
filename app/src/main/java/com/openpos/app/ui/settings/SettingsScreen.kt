@@ -56,6 +56,7 @@ fun SettingsScreen(
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
     var requireStaffPin by remember { mutableStateOf(SettingsPrefs.requireStaffPin(context)) }
     var bankNames by remember { mutableStateOf(SettingsPrefs.bankNames(context)) }
+    var paperWidthMm by remember { mutableStateOf(SettingsPrefs.paperWidthMm(context)) }
     var newBankText by remember { mutableStateOf("") }
 
     // Admin-only sensitive settings (business details, currency, staff
@@ -185,6 +186,32 @@ fun SettingsScreen(
                         )
                     }
                 }
+            }
+
+            Spacer(Modifier.height(32.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(16.dp))
+
+            Text("Printer", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Thermal paper width, for the Bluetooth receipt printer button. " +
+                    "Printing a full page on regular A4 paper (any Wi-Fi/USB printer, " +
+                    "or \"Save as PDF\") is offered separately on each receipt and doesn't need this.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = paperWidthMm == 58,
+                    onClick = { paperWidthMm = 58; SettingsPrefs.setPaperWidthMm(context, 58) },
+                    label = { Text("58mm (narrow)") }
+                )
+                FilterChip(
+                    selected = paperWidthMm == 80,
+                    onClick = { paperWidthMm = 80; SettingsPrefs.setPaperWidthMm(context, 80) },
+                    label = { Text("80mm (wide)") }
+                )
             }
 
             Spacer(Modifier.height(32.dp))
