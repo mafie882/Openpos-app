@@ -26,12 +26,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import com.openpos.app.data.SettingsPrefs
 import com.openpos.app.ui.cart.CartViewModel
+import com.openpos.app.ui.common.LocalProductImage
 import com.openpos.app.ui.common.appViewModel
 import com.openpos.app.ui.common.openPosApp
 import com.openpos.app.ui.staff.StaffViewModel
 import com.openpos.app.ui.theme.AccentPreset
 import com.openpos.app.ui.theme.ThemeMode
 import com.openpos.app.ui.theme.ThemeState
+import com.openpos.app.util.ImageStore
 import com.openpos.app.util.Money
 import kotlinx.coroutines.launch
 
@@ -58,6 +60,27 @@ fun SettingsScreen(
     var bankNames by remember { mutableStateOf(SettingsPrefs.bankNames(context)) }
     var paperWidthMm by remember { mutableStateOf(SettingsPrefs.paperWidthMm(context)) }
     var newBankText by remember { mutableStateOf("") }
+    var businessLogoPath by remember { mutableStateOf(SettingsPrefs.businessLogoPath(context)) }
+    var footerMessage by remember { mutableStateOf(SettingsPrefs.footerMessage(context)) }
+    var showStaffNameOnBill by remember { mutableStateOf(SettingsPrefs.showStaffNameOnBill(context)) }
+    var showAmountInWordsOnBill by remember { mutableStateOf(SettingsPrefs.showAmountInWordsOnBill(context)) }
+    var showItemNotesOnBill by remember { mutableStateOf(SettingsPrefs.showItemNotesOnBill(context)) }
+    var showCustomerNameOnBill by remember { mutableStateOf(SettingsPrefs.showCustomerNameOnBill(context)) }
+    var showBusinessAddressOnBill by remember { mutableStateOf(SettingsPrefs.showBusinessAddressOnBill(context)) }
+    var showBusinessPhoneOnBill by remember { mutableStateOf(SettingsPrefs.showBusinessPhoneOnBill(context)) }
+
+    val logoPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val newPath = ImageStore.copyToInternal(context, uri, ImageStore.BUSINESS_LOGO_DIR)
+            if (newPath != null) {
+                ImageStore.delete(businessLogoPath)
+                businessLogoPath = newPath
+                SettingsPrefs.setBusinessLogoPath(context, newPath)
+            }
+        }
+    }
 
     // Admin-only sensitive settings (business details, currency, staff
     // accounts, backup/restore). When staff PIN is off, there's only one
@@ -337,6 +360,112 @@ fun SettingsScreen(
                             newBankText = ""
                         }
                     }) { Text("Add") }
+                }
+
+                Spacer(Modifier.height(32.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(16.dp))
+
+                Text("Bill customization", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Control how every receipt looks — the logo, the closing message, " +
+                        "and which fields are printed or shown.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(Modifier.height(12.dp))
+
+                Text("Logo", style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!businessLogoPath.isNullOrBlank()) {
+                        Box(
+                            Modifier
+                                .size(64.dp)
+                                .clip(MaterialTheme.shapes.small)
+                        ) {
+                            LocalProductImage(businessLogoPath, modifier = Modifier.fillMaxSize())
+                        }
+                        Spacer(Modifier.width(12.dp))
+                    }
+                    Column {
+                        OutlinedButton(onClick = {
+                            logoPickerLauncher.launch(
+                                androidx.activity.result.PickVisualMediaRequest(
+                                    ActivityResultContracts.PickVisualMedia.ImageOnly
+                                )
+                            )
+                        }) {
+                            Text(if (businessLogoPath.isNullOrBlank()) "Add logo" else "Replace logo")
+                        }
+                        if (!businessLogoPath.isNullOrBlank()) {
+                            Spacer(Modifier.height(6.dp))
+                            TextButton(onClick = {
+                                ImageStore.delete(businessLogoPath)
+                                businessLogoPath = null
+                                SettingsPrefs.setBusinessLogoPath(context, null)
+                            }) { Text("Remove logo") }
+                        }
+                    }
+                }
+                Text(
+                    "Shown on the in-app receipt and the full-page (A4) bill. Thermal " +
+                        "Bluetooth printers can't print images, so the logo is skipped there.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+
+                Spacer(Modifier.height(16.dp))
+                Text("Footer message", style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = footerMessage,
+                    onValueChange = {
+                        footerMessage = it
+                        SettingsPrefs.setFooterMessage(context, it)
+                    },
+                    label = { Text("Shown at the bottom of every bill") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(Modifier.height(16.dp))
+                Text("Fields shown on the bill", style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(4.dp))
+
+                @Composable
+                fun billToggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(label)
+                        Switch(checked = checked, onCheckedChange = onChange)
+                    }
+                }
+
+                billToggle("Business address", showBusinessAddressOnBill) {
+                    showBusinessAddressOnBill = it
+                    SettingsPrefs.setShowBusinessAddressOnBill(context, it)
+                }
+                billToggle("Business phone", showBusinessPhoneOnBill) {
+                    showBusinessPhoneOnBill = it
+                    SettingsPrefs.setShowBusinessPhoneOnBill(context, it)
+                }
+                billToggle("Customer name", showCustomerNameOnBill) {
+                    showCustomerNameOnBill = it
+                    SettingsPrefs.setShowCustomerNameOnBill(context, it)
+                }
+                billToggle("Staff name (\"Served by\")", showStaffNameOnBill) {
+                    showStaffNameOnBill = it
+                    SettingsPrefs.setShowStaffNameOnBill(context, it)
+                }
+                billToggle("Item notes", showItemNotesOnBill) {
+                    showItemNotesOnBill = it
+                    SettingsPrefs.setShowItemNotesOnBill(context, it)
+                }
+                billToggle("Total amount in words", showAmountInWordsOnBill) {
+                    showAmountInWordsOnBill = it
+                    SettingsPrefs.setShowAmountInWordsOnBill(context, it)
                 }
 
                 Spacer(Modifier.height(32.dp))

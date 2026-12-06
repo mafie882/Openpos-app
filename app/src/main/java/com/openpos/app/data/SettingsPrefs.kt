@@ -20,6 +20,14 @@ object SettingsPrefs {
     private const val KEY_PAPER_WIDTH_MM = "paper_width_mm"
     private const val KEY_THEME_MODE = "theme_mode"
     private const val KEY_ACCENT_PRESET = "accent_preset"
+    private const val KEY_BUSINESS_LOGO_PATH = "business_logo_path"
+    private const val KEY_FOOTER_MESSAGE = "footer_message"
+    private const val KEY_SHOW_STAFF_NAME = "show_staff_name_on_bill"
+    private const val KEY_SHOW_AMOUNT_IN_WORDS = "show_amount_in_words_on_bill"
+    private const val KEY_SHOW_ITEM_NOTES = "show_item_notes_on_bill"
+    private const val KEY_SHOW_CUSTOMER_NAME = "show_customer_name_on_bill"
+    private const val KEY_SHOW_BUSINESS_ADDRESS = "show_business_address_on_bill"
+    private const val KEY_SHOW_BUSINESS_PHONE = "show_business_phone_on_bill"
 
     private val defaultBankNames = listOf(
         "Dutch-Bangla Bank", "BRAC Bank", "Islami Bank", "Sonali Bank", "City Bank"
@@ -104,4 +112,40 @@ object SettingsPrefs {
     fun setAccentPreset(context: Context, preset: AccentPreset) {
         prefs(context).edit().putString(KEY_ACCENT_PRESET, preset.name).apply()
     }
+
+    /** Path to a logo image copied into internal storage (see ImageStore.BUSINESS_LOGO_DIR), or null if none set. */
+    fun businessLogoPath(context: Context): String? =
+        prefs(context).getString(KEY_BUSINESS_LOGO_PATH, null)
+
+    fun setBusinessLogoPath(context: Context, path: String?) {
+        prefs(context).edit().putString(KEY_BUSINESS_LOGO_PATH, path).apply()
+    }
+
+    /** Custom closing line printed/shown at the bottom of every bill, replacing the hardcoded "Thank you!". */
+    fun footerMessage(context: Context): String =
+        prefs(context).getString(KEY_FOOTER_MESSAGE, "Thank you!") ?: "Thank you!"
+
+    fun setFooterMessage(context: Context, value: String) {
+        prefs(context).edit().putString(KEY_FOOTER_MESSAGE, value.ifBlank { "Thank you!" }).apply()
+    }
+
+    // --- Bill field visibility toggles — all default to true (show everything), so existing bills look unchanged until a user turns something off. ---
+
+    fun showStaffNameOnBill(context: Context): Boolean = prefs(context).getBoolean(KEY_SHOW_STAFF_NAME, true)
+    fun setShowStaffNameOnBill(context: Context, value: Boolean) { prefs(context).edit().putBoolean(KEY_SHOW_STAFF_NAME, value).apply() }
+
+    fun showAmountInWordsOnBill(context: Context): Boolean = prefs(context).getBoolean(KEY_SHOW_AMOUNT_IN_WORDS, true)
+    fun setShowAmountInWordsOnBill(context: Context, value: Boolean) { prefs(context).edit().putBoolean(KEY_SHOW_AMOUNT_IN_WORDS, value).apply() }
+
+    fun showItemNotesOnBill(context: Context): Boolean = prefs(context).getBoolean(KEY_SHOW_ITEM_NOTES, true)
+    fun setShowItemNotesOnBill(context: Context, value: Boolean) { prefs(context).edit().putBoolean(KEY_SHOW_ITEM_NOTES, value).apply() }
+
+    fun showCustomerNameOnBill(context: Context): Boolean = prefs(context).getBoolean(KEY_SHOW_CUSTOMER_NAME, true)
+    fun setShowCustomerNameOnBill(context: Context, value: Boolean) { prefs(context).edit().putBoolean(KEY_SHOW_CUSTOMER_NAME, value).apply() }
+
+    fun showBusinessAddressOnBill(context: Context): Boolean = prefs(context).getBoolean(KEY_SHOW_BUSINESS_ADDRESS, true)
+    fun setShowBusinessAddressOnBill(context: Context, value: Boolean) { prefs(context).edit().putBoolean(KEY_SHOW_BUSINESS_ADDRESS, value).apply() }
+
+    fun showBusinessPhoneOnBill(context: Context): Boolean = prefs(context).getBoolean(KEY_SHOW_BUSINESS_PHONE, true)
+    fun setShowBusinessPhoneOnBill(context: Context, value: Boolean) { prefs(context).edit().putBoolean(KEY_SHOW_BUSINESS_PHONE, value).apply() }
 }

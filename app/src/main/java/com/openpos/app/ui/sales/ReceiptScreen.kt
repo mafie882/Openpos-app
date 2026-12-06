@@ -22,6 +22,7 @@ import com.openpos.app.data.SettingsPrefs
 import com.openpos.app.data.entity.Sale
 import com.openpos.app.data.entity.SaleItem
 import com.openpos.app.data.repository.PosRepository
+import com.openpos.app.ui.common.LocalProductImage
 import com.openpos.app.ui.common.appViewModel
 import com.openpos.app.util.A4Printer
 import com.openpos.app.util.BtPrinter
@@ -31,6 +32,8 @@ import com.openpos.app.util.Money
 import com.openpos.app.util.NumberToWords
 import com.openpos.app.util.trimZeros
 import kotlinx.coroutines.launch
+import java.io.File
+import android.util.Base64
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -115,7 +118,14 @@ fun ReceiptScreen(saleId: Long, onDone: () -> Unit) {
                             items,
                             businessAddress = SettingsPrefs.businessAddress(context),
                             businessPhone = SettingsPrefs.businessPhone(context),
-                            paperWidthMm = SettingsPrefs.paperWidthMm(context)
+                            paperWidthMm = SettingsPrefs.paperWidthMm(context),
+                            footerMessage = SettingsPrefs.footerMessage(context),
+                            showStaffName = SettingsPrefs.showStaffNameOnBill(context),
+                            showAmountInWords = SettingsPrefs.showAmountInWordsOnBill(context),
+                            showItemNotes = SettingsPrefs.showItemNotesOnBill(context),
+                            showCustomerName = SettingsPrefs.showCustomerNameOnBill(context),
+                            showBusinessAddress = SettingsPrefs.showBusinessAddressOnBill(context),
+                            showBusinessPhone = SettingsPrefs.showBusinessPhoneOnBill(context)
                         )
                         val result = BtPrinter.print(context, address, bytes)
                         val msg = if (result.isSuccess) "Sent to printer" else "Couldn't reach printer"
@@ -182,21 +192,35 @@ fun ReceiptScreen(saleId: Long, onDone: () -> Unit) {
         val businessName = remember { SettingsPrefs.businessName(context) }
         val businessAddress = remember { SettingsPrefs.businessAddress(context) }
         val businessPhone = remember { SettingsPrefs.businessPhone(context) }
+        val logoPath = remember { SettingsPrefs.businessLogoPath(context) }
+        val footerMessage = remember { SettingsPrefs.footerMessage(context) }
+        val showStaffName = remember { SettingsPrefs.showStaffNameOnBill(context) }
+        val showAmountInWords = remember { SettingsPrefs.showAmountInWordsOnBill(context) }
+        val showItemNotes = remember { SettingsPrefs.showItemNotesOnBill(context) }
+        val showCustomerName = remember { SettingsPrefs.showCustomerNameOnBill(context) }
+        val showBusinessAddress = remember { SettingsPrefs.showBusinessAddressOnBill(context) }
+        val showBusinessPhone = remember { SettingsPrefs.showBusinessPhoneOnBill(context) }
 
         LazyColumn(Modifier.padding(padding).padding(16.dp)) {
             item {
+                if (!logoPath.isNullOrBlank()) {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        LocalProductImage(logoPath, modifier = Modifier.size(72.dp))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
                 if (businessName.isNotBlank()) {
                     Text(businessName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    if (businessAddress.isNotBlank()) Text(businessAddress, style = MaterialTheme.typography.bodySmall)
-                    if (businessPhone.isNotBlank()) Text(businessPhone, style = MaterialTheme.typography.bodySmall)
+                    if (showBusinessAddress && businessAddress.isNotBlank()) Text(businessAddress, style = MaterialTheme.typography.bodySmall)
+                    if (showBusinessPhone && businessPhone.isNotBlank()) Text(businessPhone, style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(8.dp))
                 }
                 Text(s.invoiceNo, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(DateFmt.full(s.createdAt), style = MaterialTheme.typography.bodySmall)
-                if (!s.customerName.isNullOrBlank()) {
+                if (showCustomerName && !s.customerName.isNullOrBlank()) {
                     Text("Customer: ${s.customerName}")
                 }
-                if (!s.staffName.isNullOrBlank()) {
+                if (showStaffName && !s.staffName.isNullOrBlank()) {
                     Text("Served by: ${s.staffName}", style = MaterialTheme.typography.bodySmall)
                 }
                 Spacer(Modifier.height(16.dp))
@@ -213,7 +237,7 @@ fun ReceiptScreen(saleId: Long, onDone: () -> Unit) {
                             "${item.quantity.trimZeros()} ${item.unit} × ${Money.format(item.unitPrice)}",
                             style = MaterialTheme.typography.bodySmall
                         )
-                        if (!item.note.isNullOrBlank()) {
+                        if (showItemNotes && !item.note.isNullOrBlank()) {
                             Text(
                                 item.note,
                                 style = MaterialTheme.typography.bodySmall,
@@ -237,11 +261,13 @@ fun ReceiptScreen(saleId: Long, onDone: () -> Unit) {
                 }
                 HorizontalDivider(Modifier.padding(vertical = 6.dp))
                 ReceiptTotalRow("Total", s.total, bold = true)
-                Text(
-                    "In words: ${NumberToWords.amountInWords(s.total)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (showAmountInWords) {
+                    Text(
+                        "In words: ${NumberToWords.amountInWords(s.total)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 Spacer(Modifier.height(4.dp))
                 val methodLabel = if (!s.bankName.isNullOrBlank()) "${s.paymentMethod} (${s.bankName})" else s.paymentMethod
                 ReceiptTotalRow("Paid ($methodLabel)", s.amountPaid)
@@ -265,7 +291,7 @@ fun ReceiptScreen(saleId: Long, onDone: () -> Unit) {
                 }
                 Spacer(Modifier.height(24.dp))
                 Text(
-                    "Thank you!",
+                    footerMessage,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.fillMaxWidth(),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -288,20 +314,26 @@ private fun buildReceiptText(context: android.content.Context, sale: Sale, items
     val businessName = SettingsPrefs.businessName(context)
     val businessAddress = SettingsPrefs.businessAddress(context)
     val businessPhone = SettingsPrefs.businessPhone(context)
+    val showStaffName = SettingsPrefs.showStaffNameOnBill(context)
+    val showAmountInWords = SettingsPrefs.showAmountInWordsOnBill(context)
+    val showItemNotes = SettingsPrefs.showItemNotesOnBill(context)
+    val showCustomerName = SettingsPrefs.showCustomerNameOnBill(context)
+    val showBusinessAddress = SettingsPrefs.showBusinessAddressOnBill(context)
+    val showBusinessPhone = SettingsPrefs.showBusinessPhoneOnBill(context)
     if (businessName.isNotBlank()) {
         sb.appendLine(businessName)
-        if (businessAddress.isNotBlank()) sb.appendLine(businessAddress)
-        if (businessPhone.isNotBlank()) sb.appendLine(businessPhone)
+        if (showBusinessAddress && businessAddress.isNotBlank()) sb.appendLine(businessAddress)
+        if (showBusinessPhone && businessPhone.isNotBlank()) sb.appendLine(businessPhone)
         sb.appendLine()
     }
     sb.appendLine(sale.invoiceNo)
     sb.appendLine(DateFmt.full(sale.createdAt))
-    if (!sale.customerName.isNullOrBlank()) sb.appendLine("Customer: ${sale.customerName}")
-    if (!sale.staffName.isNullOrBlank()) sb.appendLine("Served by: ${sale.staffName}")
+    if (showCustomerName && !sale.customerName.isNullOrBlank()) sb.appendLine("Customer: ${sale.customerName}")
+    if (showStaffName && !sale.staffName.isNullOrBlank()) sb.appendLine("Served by: ${sale.staffName}")
     sb.appendLine("------------------------------")
     items.forEach {
         sb.appendLine("${it.productName}  x${it.quantity.trimZeros()}${it.unit}  ${Money.format(it.quantity * it.unitPrice - it.lineDiscount)}")
-        if (!it.note.isNullOrBlank()) sb.appendLine("  ${it.note}")
+        if (showItemNotes && !it.note.isNullOrBlank()) sb.appendLine("  ${it.note}")
     }
     sb.appendLine("------------------------------")
     sb.appendLine("Subtotal: ${Money.format(sale.subTotal)}")
@@ -314,7 +346,7 @@ private fun buildReceiptText(context: android.content.Context, sale: Sale, items
         sb.appendLine("Round off: ${Money.format(sale.roundOffAdjustment)}")
     }
     sb.appendLine("Total: ${Money.format(sale.total)}")
-    sb.appendLine("In words: ${NumberToWords.amountInWords(sale.total)}")
+    if (showAmountInWords) sb.appendLine("In words: ${NumberToWords.amountInWords(sale.total)}")
     val methodLabel = if (!sale.bankName.isNullOrBlank()) "${sale.paymentMethod} (${sale.bankName})" else sale.paymentMethod
     sb.appendLine("Paid ($methodLabel): ${Money.format(sale.amountPaid)}")
     if (!sale.isPaid) {
@@ -322,7 +354,7 @@ private fun buildReceiptText(context: android.content.Context, sale: Sale, items
     } else {
         sb.appendLine("PAID IN FULL")
     }
-    sb.appendLine("Thank you!")
+    sb.appendLine(SettingsPrefs.footerMessage(context))
     return sb.toString()
 }
 
@@ -337,10 +369,25 @@ private fun buildReceiptHtml(context: android.content.Context, businessName: Str
     val businessPhone = SettingsPrefs.businessPhone(context)
     val extraCharges = ChargeCodec.decode(sale.extraChargesJson)
     val methodLabel = if (!sale.bankName.isNullOrBlank()) "${sale.paymentMethod} (${sale.bankName})" else sale.paymentMethod
+    val footerMessage = SettingsPrefs.footerMessage(context)
+    val showStaffName = SettingsPrefs.showStaffNameOnBill(context)
+    val showAmountInWords = SettingsPrefs.showAmountInWordsOnBill(context)
+    val showItemNotes = SettingsPrefs.showItemNotesOnBill(context)
+    val showCustomerName = SettingsPrefs.showCustomerNameOnBill(context)
+    val showBusinessAddress = SettingsPrefs.showBusinessAddressOnBill(context)
+    val showBusinessPhone = SettingsPrefs.showBusinessPhoneOnBill(context)
+    val logoDataUri = SettingsPrefs.businessLogoPath(context)?.let { path ->
+        try {
+            val bytes = File(path).takeIf { it.exists() }?.readBytes()
+            if (bytes != null) "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP) else null
+        } catch (e: Exception) {
+            null
+        }
+    }
 
     val itemRows = items.joinToString("") { item ->
         val lineTotal = item.quantity * item.unitPrice - item.lineDiscount
-        val note = if (!item.note.isNullOrBlank()) "<div class=\"note\">${escapeHtml(item.note)}</div>" else ""
+        val note = if (showItemNotes && !item.note.isNullOrBlank()) "<div class=\"note\">${escapeHtml(item.note)}</div>" else ""
         """
         <tr>
           <td>${escapeHtml(item.productName)}$note</td>
@@ -386,22 +433,24 @@ private fun buildReceiptHtml(context: android.content.Context, businessName: Str
           .status.paid { color: #2e7d32; }
           .status.due { color: #c62828; }
           .footer { text-align: center; margin-top: 32px; color: #555; font-size: 13px; }
+          .logo { display: block; max-width: 120px; max-height: 120px; margin: 0 auto 8px auto; }
         </style>
         </head>
         <body>
           <div class="header">
+            ${if (logoDataUri != null) "<img class=\"logo\" src=\"$logoDataUri\" />" else ""}
             ${if (businessName.isNotBlank()) "<h1>${escapeHtml(businessName)}</h1>" else ""}
-            ${if (businessAddress.isNotBlank()) "<div class=\"muted\">${escapeHtml(businessAddress)}</div>" else ""}
-            ${if (businessPhone.isNotBlank()) "<div class=\"muted\">${escapeHtml(businessPhone)}</div>" else ""}
+            ${if (showBusinessAddress && businessAddress.isNotBlank()) "<div class=\"muted\">${escapeHtml(businessAddress)}</div>" else ""}
+            ${if (showBusinessPhone && businessPhone.isNotBlank()) "<div class=\"muted\">${escapeHtml(businessPhone)}</div>" else ""}
           </div>
           <div class="meta">
             <div>
               <div><strong>Invoice:</strong> ${escapeHtml(sale.invoiceNo)}</div>
               <div><strong>Date:</strong> ${DateFmt.full(sale.createdAt)}</div>
-              ${if (!sale.customerName.isNullOrBlank()) "<div><strong>Customer:</strong> ${escapeHtml(sale.customerName)}</div>" else ""}
+              ${if (showCustomerName && !sale.customerName.isNullOrBlank()) "<div><strong>Customer:</strong> ${escapeHtml(sale.customerName)}</div>" else ""}
             </div>
             <div>
-              ${if (!sale.staffName.isNullOrBlank()) "<div><strong>Served by:</strong> ${escapeHtml(sale.staffName)}</div>" else ""}
+              ${if (showStaffName && !sale.staffName.isNullOrBlank()) "<div><strong>Served by:</strong> ${escapeHtml(sale.staffName)}</div>" else ""}
               <div><strong>Payment:</strong> ${escapeHtml(methodLabel)}</div>
             </div>
           </div>
@@ -420,9 +469,9 @@ private fun buildReceiptHtml(context: android.content.Context, businessName: Str
             ${if (sale.changeDue > 0) "<tr><td class=\"label\">Change</td><td class=\"num\">${Money.format(sale.changeDue)}</td></tr>" else ""}
             ${if (sale.refundedAmount > 0) "<tr><td class=\"label\">Refunded</td><td class=\"num\">-${Money.format(sale.refundedAmount)}</td></tr>" else ""}
           </table>
-          <div class="words">In words: ${escapeHtml(NumberToWords.amountInWords(sale.total))}</div>
+          ${if (showAmountInWords) "<div class=\"words\">In words: ${escapeHtml(NumberToWords.amountInWords(sale.total))}</div>" else ""}
           $statusBanner
-          <div class="footer">Thank you!</div>
+          <div class="footer">${escapeHtml(footerMessage)}</div>
         </body>
         </html>
     """.trimIndent()

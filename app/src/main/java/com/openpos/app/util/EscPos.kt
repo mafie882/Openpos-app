@@ -45,7 +45,14 @@ object EscPos {
         items: List<SaleItem>,
         businessAddress: String? = null,
         businessPhone: String? = null,
-        paperWidthMm: Int = 58
+        paperWidthMm: Int = 58,
+        footerMessage: String = "Thank you!",
+        showStaffName: Boolean = true,
+        showAmountInWords: Boolean = true,
+        showItemNotes: Boolean = true,
+        showCustomerName: Boolean = true,
+        showBusinessAddress: Boolean = true,
+        showBusinessPhone: Boolean = true
     ): ByteArray {
         val lineWidth = lineWidthFor(paperWidthMm)
         val out = ByteArrayOutputStream()
@@ -55,12 +62,12 @@ object EscPos {
         out.bold(true)
         out.line(storeName)
         out.bold(false)
-        if (!businessAddress.isNullOrBlank()) out.line(businessAddress)
-        if (!businessPhone.isNullOrBlank()) out.line(businessPhone)
+        if (showBusinessAddress && !businessAddress.isNullOrBlank()) out.line(businessAddress)
+        if (showBusinessPhone && !businessPhone.isNullOrBlank()) out.line(businessPhone)
         out.line(sale.invoiceNo)
         out.line(DateFmt.full(sale.createdAt))
-        if (!sale.customerName.isNullOrBlank()) out.line("Customer: ${sale.customerName}")
-        if (!sale.staffName.isNullOrBlank()) out.line("Served by: ${sale.staffName}")
+        if (showCustomerName && !sale.customerName.isNullOrBlank()) out.line("Customer: ${sale.customerName}")
+        if (showStaffName && !sale.staffName.isNullOrBlank()) out.line("Served by: ${sale.staffName}")
         out.align(false)
         out.line("-".repeat(lineWidth))
 
@@ -69,7 +76,7 @@ object EscPos {
             out.line(item.productName)
             val left = "  ${item.quantity.trimZeros()}${item.unit} x ${Money.format(item.unitPrice)}"
             out.line(left + padStart(Money.format(lineTotal), (lineWidth - left.length).coerceAtLeast(0)))
-            if (!item.note.isNullOrBlank()) {
+            if (showItemNotes && !item.note.isNullOrBlank()) {
                 out.line("  ${item.note}")
             }
         }
@@ -87,7 +94,7 @@ object EscPos {
         out.bold(true)
         out.line(totalRow("TOTAL", Money.format(sale.total), lineWidth))
         out.bold(false)
-        out.line("(${NumberToWords.amountInWords(sale.total)})")
+        if (showAmountInWords) out.line("(${NumberToWords.amountInWords(sale.total)})")
         val methodLabel = if (!sale.bankName.isNullOrBlank()) "${sale.paymentMethod}(${sale.bankName})" else sale.paymentMethod
         out.line(totalRow("Paid ($methodLabel)", Money.format(sale.amountPaid), lineWidth))
         if (sale.changeDue > 0) out.line(totalRow("Change", Money.format(sale.changeDue), lineWidth))
@@ -102,7 +109,7 @@ object EscPos {
 
         out.align(true)
         out.line()
-        out.line("Thank you!")
+        out.line(footerMessage)
         out.feedAndCut()
         return out.toByteArray()
     }

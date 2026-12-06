@@ -12,14 +12,15 @@ import java.util.UUID
  */
 object ImageStore {
     private const val DIR_NAME = "product_images"
+    const val BUSINESS_LOGO_DIR = "business_logo"
 
-    private fun dir(context: Context): File =
-        File(context.filesDir, DIR_NAME).apply { if (!exists()) mkdirs() }
+    private fun dir(context: Context, dirName: String = DIR_NAME): File =
+        File(context.filesDir, dirName).apply { if (!exists()) mkdirs() }
 
     /** Copies [uri] into internal storage and returns the new file's absolute path. */
-    fun copyToInternal(context: Context, uri: Uri): String? {
+    fun copyToInternal(context: Context, uri: Uri, dirName: String = DIR_NAME): String? {
         return try {
-            val outFile = File(dir(context), "${UUID.randomUUID()}.jpg")
+            val outFile = File(dir(context, dirName), "${UUID.randomUUID()}.jpg")
             context.contentResolver.openInputStream(uri)?.use { input ->
                 outFile.outputStream().use { output -> input.copyTo(output) }
             }
