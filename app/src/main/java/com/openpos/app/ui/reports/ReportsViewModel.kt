@@ -12,9 +12,11 @@ import com.openpos.app.util.Money
 import kotlinx.coroutines.launch
 
 enum class ReportRange(val label: String, val days: Int) {
+    DAY("Today", 1),
     WEEK("7 days", 7),
     MONTH("30 days", 30),
-    QUARTER("90 days", 90)
+    QUARTER("90 days", 90),
+    YEAR("365 days", 365)
 }
 
 data class DayPoint(val label: String, val sales: Double, val expenses: Double)
@@ -28,11 +30,19 @@ data class ReportSummary(
     val netProfit: Double = 0.0,
     val saleCount: Int = 0,
     val points: List<DayPoint> = emptyList(),
-    val topProducts: List<Pair<String, Double>> = emptyList()
+    val topProducts: List<Pair<String, Double>> = emptyList(),
+    /** How money actually came in during the period: "Cash", "Card", "Bank transfer (X Bank)", etc, each with the amount received. */
+    val paymentBreakdown: List<Pair<String, Double>> = emptyList(),
+    /** Total still owed by customers on sales made during this period (due/credit). */
+    val outstandingDue: Double = 0.0
 )
 
 class ReportsViewModel(private val repository: PosRepository) : ViewModel() {
     var range by mutableStateOf(ReportRange.WEEK)
+        private set
+
+    /** A custom day count (1-365) picked by the admin, used instead of [range] when non-null. */
+    var customDays by mutableStateOf<Int?>(null)
         private set
 
     var summary by mutableStateOf(ReportSummary())
@@ -42,14 +52,25 @@ class ReportsViewModel(private val repository: PosRepository) : ViewModel() {
         load()
     }
 
+    val periodLabel: String
+        get() = customDays?.let { "$it days" } ?: range.label
+
+    private fun activeDays(): Int = customDays ?: range.days
+
     fun selectRange(newRange: ReportRange) {
         range = newRange
+        customDays = null
+        load()
+    }
+
+    fun selectCustomDays(days: Int) {
+        customDays = days.coerceIn(1, 365)
         load()
     }
 
     /** Builds a flat table (header row + one row per sale) for the current range, for exporting. */
     suspend fun buildReportRows(): List<List<String>> {
-        val days = range.days
+        val days = activeDays()
         val from = DateFmt.daysAgo(days - 1)
         val to = System.currentTimeMillis()
         val sales = repository.salesBetween(from, to)
@@ -87,7 +108,7 @@ class ReportsViewModel(private val repository: PosRepository) : ViewModel() {
 
     private fun load() {
         viewModelScope.launch {
-            val days = range.days
+            val days = activeDays()
             val from = DateFmt.daysAgo(days - 1)
             val to = System.currentTimeMillis()
 
@@ -122,6 +143,20 @@ class ReportsViewModel(private val repository: PosRepository) : ViewModel() {
                 .sortedByDescending { it.second }
                 .take(5)
 
+            val paymentBreakdown = sales
+                .groupBy { sale ->
+                    if (sale.paymentMethod == "Bank transfer" && !sale.bankName.isNullOrBlank()) {
+                        "Bank transfer (${sale.bankName})"
+                    } else {
+                        sale.paymentMethod
+                    }
+                }
+                .mapValues { (_, group) -> group.sumOf { it.amountPaid } }
+                .toList()
+                .sortedByDescending { it.second }
+
+            val outstandingDue = sales.sumOf { it.dueAmount }
+
             summary = ReportSummary(
                 totalSales = totalSales,
                 totalCostOfGoods = totalCostOfGoods,
@@ -131,7 +166,9 @@ class ReportsViewModel(private val repository: PosRepository) : ViewModel() {
                 netProfit = netProfit,
                 saleCount = sales.size,
                 points = points,
-                topProducts = topProducts
+                topProducts = topProducts,
+                paymentBreakdown = paymentBreakdown,
+                outstandingDue = outstandingDue
             )
         }
     }

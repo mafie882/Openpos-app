@@ -23,15 +23,27 @@ fun PinLockScreen(onUnlocked: (id: Long, name: String, role: String) -> Unit) {
     val scope = rememberCoroutineScope()
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var selectedRole by remember { mutableStateOf("STAFF") }
 
     fun submit() {
         scope.launch {
             val staff = vm.byPin(pin)
-            if (staff != null) {
-                onUnlocked(staff.id, staff.name, staff.role)
-            } else {
-                error = "Incorrect PIN"
-                pin = ""
+            when {
+                staff == null -> {
+                    error = "Incorrect PIN"
+                    pin = ""
+                }
+                selectedRole == "ADMIN" && staff.role != "ADMIN" -> {
+                    error = "That PIN belongs to a staff account, not an admin."
+                    pin = ""
+                }
+                selectedRole == "STAFF" && staff.role == "ADMIN" -> {
+                    // An admin PIN is allowed to continue through the Staff tab too —
+                    // admins already have full access everywhere, so there's no need
+                    // to make them switch tabs first.
+                    onUnlocked(staff.id, staff.name, staff.role)
+                }
+                else -> onUnlocked(staff.id, staff.name, staff.role)
             }
         }
     }
@@ -41,7 +53,20 @@ fun PinLockScreen(onUnlocked: (id: Long, name: String, role: String) -> Unit) {
             Modifier.padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("Enter staff PIN", style = MaterialTheme.typography.headlineSmall)
+            Text("Who's logging in?", style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FilterChip(
+                    selected = selectedRole == "STAFF",
+                    onClick = { selectedRole = "STAFF"; error = null },
+                    label = { Text("Staff") }
+                )
+                FilterChip(
+                    selected = selectedRole == "ADMIN",
+                    onClick = { selectedRole = "ADMIN"; error = null },
+                    label = { Text("Admin") }
+                )
+            }
             Spacer(Modifier.height(16.dp))
             Text(
                 pin.map { "•" }.joinToString(" ").ifBlank { "— — — —" },

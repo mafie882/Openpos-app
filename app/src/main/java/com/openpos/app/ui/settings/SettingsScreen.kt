@@ -133,15 +133,21 @@ fun SettingsScreen(
         )
     }
 
+    var pendingExportCategories by remember { mutableStateOf<Set<com.openpos.app.data.BackupManager.BackupCategory>?>(null) }
+    var showBackupCategoryDialog by remember { mutableStateOf(false) }
+    var selectedBackupCategories by remember { mutableStateOf(com.openpos.app.data.BackupManager.BackupCategory.entries.toSet()) }
+
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri: Uri? ->
-        if (uri != null) {
+        val cats = pendingExportCategories
+        if (uri != null && cats != null) {
             scope.launch {
-                app.backupManager.exportTo(context, uri)
+                app.backupManager.exportTo(context, uri, cats)
                 statusMessage = "Backup saved."
             }
         }
+        pendingExportCategories = null
     }
 
     val importLauncher = rememberLauncherForActivityResult(
@@ -519,7 +525,7 @@ fun SettingsScreen(
                 Spacer(Modifier.height(16.dp))
 
                 Button(
-                    onClick = { exportLauncher.launch("openpos-backup-${System.currentTimeMillis()}.json") },
+                    onClick = { showBackupCategoryDialog = true },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Export backup file") }
 
@@ -546,6 +552,58 @@ fun SettingsScreen(
             )
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    if (showBackupCategoryDialog) {
+        AlertDialog(
+            onDismissRequest = { showBackupCategoryDialog = false },
+            title = { Text("What to include in this backup?") },
+            text = {
+                Column {
+                    com.openpos.app.data.BackupManager.BackupCategory.entries.forEach { cat ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    selectedBackupCategories = if (cat in selectedBackupCategories) {
+                                        selectedBackupCategories - cat
+                                    } else {
+                                        selectedBackupCategories + cat
+                                    }
+                                }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = cat in selectedBackupCategories,
+                                onCheckedChange = {
+                                    selectedBackupCategories = if (it) {
+                                        selectedBackupCategories + cat
+                                    } else {
+                                        selectedBackupCategories - cat
+                                    }
+                                }
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(cat.label)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = selectedBackupCategories.isNotEmpty(),
+                    onClick = {
+                        pendingExportCategories = selectedBackupCategories
+                        showBackupCategoryDialog = false
+                        exportLauncher.launch("openpos-backup-${System.currentTimeMillis()}.json")
+                    }
+                ) { Text("Export") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBackupCategoryDialog = false }) { Text("Cancel") }
+            }
+        )
     }
 
     pendingImportUri?.let { uri ->

@@ -37,21 +37,37 @@ class BackupManager(private val repository: PosRepository) {
 
     private val gson = GsonBuilder().setPrettyPrinting().create()
 
-    suspend fun exportTo(context: Context, uri: Uri) {
+    /**
+     * Whole tables an admin can choose to include or leave out of a backup
+     * file. Credit/due, bank transfer and advance details all live as plain
+     * columns on each [Sale] rather than their own tables, so they always
+     * ride along with SALES — there's no sensible way to export "only the
+     * due amounts" without the sales they belong to.
+     */
+    enum class BackupCategory(val label: String) {
+        SALES("Sales (incl. credit/due, bank transfer, advance info)"),
+        PRODUCTS("Products & inventory"),
+        CUSTOMERS("Customers"),
+        STAFF("Staff accounts"),
+        EXPENSES("Expenses"),
+        HELD_AND_QUOTES("Held orders & quotations")
+    }
+
+    suspend fun exportTo(context: Context, uri: Uri, categories: Set<BackupCategory> = BackupCategory.entries.toSet()) {
         val backup = BackupFile(
-            categories = repository.allCategories(),
-            products = repository.allProducts(),
-            sales = repository.allSales(),
-            saleItems = repository.allSaleItems(),
-            expenses = repository.allExpenses(),
-            expenseCategories = repository.allExpenseCategories(),
-            stockMovements = repository.rawDb().stockMovementDao().getAll(),
-            customers = repository.allCustomers(),
-            heldOrders = repository.rawDb().heldOrderDao().getAll(),
-            refunds = repository.rawDb().refundDao().getAll(),
-            refundItems = repository.rawDb().refundItemDao().getAll(),
-            staff = repository.allStaff(),
-            quotations = repository.rawDb().quotationDao().getAll()
+            categories = if (BackupCategory.PRODUCTS in categories) repository.allCategories() else emptyList(),
+            products = if (BackupCategory.PRODUCTS in categories) repository.allProducts() else emptyList(),
+            sales = if (BackupCategory.SALES in categories) repository.allSales() else emptyList(),
+            saleItems = if (BackupCategory.SALES in categories) repository.allSaleItems() else emptyList(),
+            expenses = if (BackupCategory.EXPENSES in categories) repository.allExpenses() else emptyList(),
+            expenseCategories = if (BackupCategory.EXPENSES in categories) repository.allExpenseCategories() else emptyList(),
+            stockMovements = if (BackupCategory.PRODUCTS in categories) repository.rawDb().stockMovementDao().getAll() else emptyList(),
+            customers = if (BackupCategory.CUSTOMERS in categories) repository.allCustomers() else emptyList(),
+            heldOrders = if (BackupCategory.HELD_AND_QUOTES in categories) repository.rawDb().heldOrderDao().getAll() else emptyList(),
+            refunds = if (BackupCategory.SALES in categories) repository.rawDb().refundDao().getAll() else emptyList(),
+            refundItems = if (BackupCategory.SALES in categories) repository.rawDb().refundItemDao().getAll() else emptyList(),
+            staff = if (BackupCategory.STAFF in categories) repository.allStaff() else emptyList(),
+            quotations = if (BackupCategory.HELD_AND_QUOTES in categories) repository.rawDb().quotationDao().getAll() else emptyList()
         )
         withContext(Dispatchers.IO) {
             context.contentResolver.openOutputStream(uri)?.use { out ->

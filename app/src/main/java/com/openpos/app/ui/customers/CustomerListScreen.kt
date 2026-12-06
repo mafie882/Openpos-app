@@ -8,6 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -26,6 +27,19 @@ fun CustomerListScreen(
     val vm = appViewModel { app -> CustomerViewModel(app.repository) }
     val customers by vm.customers.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
+    var searchText by remember { mutableStateOf("") }
+    val filteredCustomers = remember(customers, searchText) {
+        if (searchText.isBlank()) {
+            customers
+        } else {
+            val q = searchText.trim().lowercase()
+            customers.filter {
+                it.name.lowercase().contains(q) ||
+                    (it.phone?.lowercase()?.contains(q) == true) ||
+                    (it.email?.lowercase()?.contains(q) == true)
+            }
+        }
+    }
 
     if (showAddDialog) {
         CustomerEditDialog(
@@ -53,27 +67,43 @@ fun CustomerListScreen(
             }
         }
     ) { padding ->
-        if (customers.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Text("No customers yet. Tap + to add one.")
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            if (customers.isNotEmpty()) {
+                OutlinedTextField(
+                    value = searchText,
+                    onValueChange = { searchText = it },
+                    label = { Text("Search by name, phone or email") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(16.dp, 12.dp, 16.dp, 4.dp)
+                )
             }
-        } else {
-            LazyColumn(Modifier.padding(padding)) {
-                items(customers, key = { it.id }) { customer ->
-                    ListItem(
-                        headlineContent = { Text(customer.name, fontWeight = FontWeight.Medium) },
-                        supportingContent = {
-                            val sub = listOfNotNull(customer.phone, customer.email).joinToString(" · ")
-                            if (sub.isNotBlank()) Text(sub)
-                        },
-                        trailingContent = {
-                            IconButton(onClick = { vm.deleteCustomer(customer) }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete")
-                            }
-                        },
-                        modifier = Modifier.clickable { onOpenCustomer(customer.id) }
-                    )
-                    HorizontalDivider()
+            if (customers.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("No customers yet. Tap + to add one.")
+                }
+            } else if (filteredCustomers.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("No customers match \"$searchText\".")
+                }
+            } else {
+                LazyColumn(Modifier.weight(1f)) {
+                    items(filteredCustomers, key = { it.id }) { customer ->
+                        ListItem(
+                            headlineContent = { Text(customer.name, fontWeight = FontWeight.Medium) },
+                            supportingContent = {
+                                val sub = listOfNotNull(customer.phone, customer.email).joinToString(" · ")
+                                if (sub.isNotBlank()) Text(sub)
+                            },
+                            trailingContent = {
+                                IconButton(onClick = { vm.deleteCustomer(customer) }) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Delete")
+                                }
+                            },
+                            modifier = Modifier.clickable { onOpenCustomer(customer.id) }
+                        )
+                        HorizontalDivider()
+                    }
                 }
             }
         }

@@ -1,6 +1,7 @@
 package com.openpos.app.ui.cart
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -181,7 +182,10 @@ fun CheckoutScreen(
 
             Text("Payment method", style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 paymentMethods.forEach { method ->
                     FilterChip(
                         selected = selectedMethod == method,
@@ -195,7 +199,10 @@ fun CheckoutScreen(
                 Spacer(Modifier.height(12.dp))
                 Text("Which bank?", style = MaterialTheme.typography.labelLarge)
                 Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     commonBanks.forEach { bank ->
                         FilterChip(
                             selected = bankName == bank,

@@ -4,12 +4,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -54,7 +56,7 @@ fun ReportsScreen() {
             title = { Text("Export sales report") },
             text = {
                 Column {
-                    Text("Covers the currently selected period: ${vm.range.label}.")
+                    Text("Covers the currently selected period: ${vm.periodLabel}.")
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = format == "xlsx", onClick = { format = "xlsx" }, label = { Text("Excel") })
@@ -137,14 +139,33 @@ fun ReportsScreen() {
                 .padding(16.dp)
                 .verticalScroll(rememberScrollState())
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 ReportRange.entries.forEach { range ->
                     FilterChip(
-                        selected = vm.range == range,
+                        selected = vm.customDays == null && vm.range == range,
                         onClick = { vm.selectRange(range) },
                         label = { Text(range.label) }
                     )
                 }
+            }
+            Spacer(Modifier.height(10.dp))
+            var customDaysText by remember { mutableStateOf("") }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = customDaysText,
+                    onValueChange = { customDaysText = it.filter { c -> c.isDigit() }.take(3) },
+                    label = { Text("Custom days (1-365)") },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(8.dp))
+                TextButton(onClick = {
+                    customDaysText.toIntOrNull()?.let { vm.selectCustomDays(it) }
+                }) { Text("Apply") }
             }
 
             Spacer(Modifier.height(20.dp))
@@ -154,6 +175,26 @@ fun ReportsScreen() {
 
             Spacer(Modifier.height(24.dp))
             SummaryCard(summary)
+
+            if (summary.paymentBreakdown.isNotEmpty() || summary.outstandingDue > 0) {
+                Spacer(Modifier.height(24.dp))
+                Text("How money came in", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                ElevatedCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp)) {
+                        summary.paymentBreakdown.forEach { (label, amount) ->
+                            StatRow(label, amount)
+                        }
+                        if (summary.outstandingDue > 0) {
+                            HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Due / credit outstanding", fontWeight = FontWeight.Bold)
+                                Text(Money.format(summary.outstandingDue), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+            }
 
             if (summary.topProducts.isNotEmpty()) {
                 Spacer(Modifier.height(24.dp))
