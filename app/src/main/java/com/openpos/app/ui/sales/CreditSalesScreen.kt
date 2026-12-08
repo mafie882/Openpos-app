@@ -5,15 +5,20 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.openpos.app.data.entity.AdvanceOrder
+import com.openpos.app.data.entity.Payable
 import com.openpos.app.data.entity.Sale
 import com.openpos.app.ui.common.openPosApp
 import com.openpos.app.util.DateFmt
@@ -21,12 +26,44 @@ import com.openpos.app.util.Money
 import kotlinx.coroutines.launch
 
 /**
- * Every sale still owed money — the "who owes us" list. Lets you record
- * a payment against one without opening the full receipt.
+ * Everything about money owed in either direction, plus pre-orders paid
+ * for up front: who owes this shop (credit sales), who this shop owes
+ * (payables — a supplier, a landlord, another shop), and advance orders
+ * taken before stock was in.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CreditSalesScreen(onBack: () -> Unit, onOpenReceipt: (Long) -> Unit) {
+    var tab by remember { mutableStateOf(0) }
+    val tabs = listOf("They owe us", "We owe others", "Advance orders")
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Money") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Back") }
+                }
+            )
+        }
+    ) { padding ->
+        Column(Modifier.padding(padding)) {
+            TabRow(selectedTabIndex = tab) {
+                tabs.forEachIndexed { index, label ->
+                    Tab(selected = tab == index, onClick = { tab = index }, text = { Text(label) })
+                }
+            }
+            when (tab) {
+                0 -> CreditSalesTab(onOpenReceipt)
+                1 -> PayablesTab()
+                else -> AdvanceOrdersTab()
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreditSalesTab(onOpenReceipt: (Long) -> Unit) {
     val app = openPosApp()
     val repository = app.repository
     val scope = rememberCoroutineScope()
@@ -70,59 +107,344 @@ fun CreditSalesScreen(onBack: () -> Unit, onOpenReceipt: (Long) -> Unit) {
         )
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Credit sales") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Back") }
+    Column(Modifier.fillMaxSize()) {
+        if (dueSales.isNotEmpty()) {
+            Surface(tonalElevation = 2.dp) {
+                Row(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Total outstanding", fontWeight = FontWeight.Medium)
+                    Text(Money.format(totalDue), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
                 }
-            )
+            }
+            HorizontalDivider()
         }
-    ) { padding ->
-        Column(Modifier.padding(padding)) {
-            if (dueSales.isNotEmpty()) {
+        if (dueSales.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("Nobody owes anything right now.")
+            }
+        } else {
+            LazyColumn {
+                items(dueSales, key = { it.id }) { sale ->
+                    ListItem(
+                        headlineContent = { Text(sale.invoiceNo, fontWeight = FontWeight.Medium) },
+                        supportingContent = {
+                            Column {
+                                Text(DateFmt.full(sale.createdAt))
+                                if (!sale.customerName.isNullOrBlank()) Text("Customer: ${sale.customerName}")
+                                Text("Total ${Money.format(sale.total)} · Paid ${Money.format(sale.amountPaid)}")
+                            }
+                        },
+                        trailingContent = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(Money.format(sale.dueAmount), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                                IconButton(onClick = { settlingSale = sale }) {
+                                    Icon(Icons.Default.Payments, contentDescription = "Record payment")
+                                }
+                            }
+                        },
+                        modifier = Modifier.clickable { onOpenReceipt(sale.id) }
+                    )
+                    HorizontalDivider()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PayablesTab() {
+    val app = openPosApp()
+    val repository = app.repository
+    val scope = rememberCoroutineScope()
+    val payables by repository.observePayables().collectAsState(initial = emptyList())
+    var showAddDialog by remember { mutableStateOf(false) }
+    var settlingPayable by remember { mutableStateOf<Payable?>(null) }
+
+    val unsettled = payables.filter { !it.isSettled }
+    val totalOwed = unsettled.sumOf { it.totalAmount - it.paidAmount }
+
+    if (showAddDialog) {
+        var payeeName by remember { mutableStateOf("") }
+        var amountText by remember { mutableStateOf("") }
+        var note by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showAddDialog = false },
+            title = { Text("New payable") },
+            text = {
+                Column {
+                    Text(
+                        "Record money this shop owes someone — a supplier, a landlord, " +
+                            "another shop — even without a sale involved.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(payeeName, { payeeName = it }, label = { Text("Owed to*") }, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        amountText, { amountText = it },
+                        label = { Text("Amount*") },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(note, { note = it }, label = { Text("Note") }, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = payeeName.isNotBlank() && (amountText.toDoubleOrNull() ?: 0.0) > 0,
+                    onClick = {
+                        scope.launch {
+                            repository.savePayable(
+                                Payable(
+                                    payeeName = payeeName.trim(),
+                                    totalAmount = amountText.toDoubleOrNull() ?: 0.0,
+                                    note = note.trim().ifBlank { null }
+                                )
+                            )
+                            showAddDialog = false
+                        }
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    settlingPayable?.let { payable ->
+        var amountText by remember(payable.id) { mutableStateOf("") }
+        val remaining = payable.totalAmount - payable.paidAmount
+        AlertDialog(
+            onDismissRequest = { settlingPayable = null },
+            title = { Text("Pay ${payable.payeeName}") },
+            text = {
+                Column {
+                    Text("Remaining: ${Money.format(remaining)}")
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = amountText,
+                        onValueChange = { amountText = it },
+                        label = { Text("Amount paid now") },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val amount = amountText.toDoubleOrNull() ?: 0.0
+                    if (amount > 0) {
+                        scope.launch {
+                            repository.payTowardPayable(payable, amount)
+                            settlingPayable = null
+                        }
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { settlingPayable = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            if (unsettled.isNotEmpty()) {
                 Surface(tonalElevation = 2.dp) {
                     Row(
                         Modifier.fillMaxWidth().padding(16.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Total outstanding", fontWeight = FontWeight.Medium)
-                        Text(Money.format(totalDue), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                        Text("Total we owe", fontWeight = FontWeight.Medium)
+                        Text(Money.format(totalOwed), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
                     }
                 }
                 HorizontalDivider()
             }
-            if (dueSales.isEmpty()) {
+            if (payables.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Nobody owes anything right now.")
+                    Text("Nothing owed to anyone right now. Tap + to add one.")
                 }
             } else {
                 LazyColumn {
-                    items(dueSales, key = { it.id }) { sale ->
+                    items(payables, key = { it.id }) { payable ->
+                        val remaining = payable.totalAmount - payable.paidAmount
                         ListItem(
-                            headlineContent = { Text(sale.invoiceNo, fontWeight = FontWeight.Medium) },
+                            headlineContent = { Text(payable.payeeName, fontWeight = FontWeight.Medium) },
                             supportingContent = {
                                 Column {
-                                    Text(DateFmt.full(sale.createdAt))
-                                    if (!sale.customerName.isNullOrBlank()) Text("Customer: ${sale.customerName}")
-                                    Text("Total ${Money.format(sale.total)} · Paid ${Money.format(sale.amountPaid)}")
+                                    Text(DateFmt.full(payable.createdAt))
+                                    if (!payable.note.isNullOrBlank()) Text(payable.note)
+                                    Text(
+                                        if (payable.isSettled) "Settled" else "Total ${Money.format(payable.totalAmount)} · Paid ${Money.format(payable.paidAmount)}"
+                                    )
                                 }
                             },
                             trailingContent = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(Money.format(sale.dueAmount), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
-                                    IconButton(onClick = { settlingSale = sale }) {
-                                        Icon(Icons.Default.Payments, contentDescription = "Record payment")
+                                if (!payable.isSettled) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(Money.format(remaining), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                                        IconButton(onClick = { settlingPayable = payable }) {
+                                            Icon(Icons.Default.Payments, contentDescription = "Record payment")
+                                        }
                                     }
                                 }
-                            },
-                            modifier = Modifier.clickable { onOpenReceipt(sale.id) }
+                            }
                         )
                         HorizontalDivider()
                     }
                 }
             }
+        }
+        FloatingActionButton(
+            onClick = { showAddDialog = true },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)
+        ) {
+            Icon(Icons.Default.Add, contentDescription = "Add payable")
+        }
+    }
+}
+
+@Composable
+private fun AdvanceOrdersTab() {
+    val app = openPosApp()
+    val repository = app.repository
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val orders by repository.observeAdvanceOrders().collectAsState(initial = emptyList())
+    var showAddDialog by remember { mutableStateOf(false) }
+
+    if (showAddDialog) {
+        var customerName by remember { mutableStateOf("") }
+        var itemsDescription by remember { mutableStateOf("") }
+        var totalText by remember { mutableStateOf("") }
+        var advanceText by remember { mutableStateOf("") }
+        var note by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showAddDialog = false },
+            title = { Text("New advance order") },
+            text = {
+                Column {
+                    Text(
+                        "For a customer who pays something now for an item that isn't " +
+                            "in stock yet. Nothing is deducted from stock until it's turned " +
+                            "into a real sale later.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(customerName, { customerName = it }, label = { Text("Customer name*") }, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        itemsDescription, { itemsDescription = it },
+                        label = { Text("What they're ordering*") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        totalText, { totalText = it },
+                        label = { Text("Estimated total price") },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        advanceText, { advanceText = it },
+                        label = { Text("Advance paid now*") },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(note, { note = it }, label = { Text("Note") }, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = customerName.isNotBlank() && itemsDescription.isNotBlank() && (advanceText.toDoubleOrNull() ?: 0.0) > 0,
+                    onClick = {
+                        scope.launch {
+                            val count = repository.rawDb().advanceOrderDao().getAll().size
+                            repository.saveAdvanceOrder(
+                                AdvanceOrder(
+                                    orderNo = "ADV-${(count + 1).toString().padStart(4, '0')}",
+                                    customerName = customerName.trim(),
+                                    itemsDescription = itemsDescription.trim(),
+                                    totalEstimate = totalText.toDoubleOrNull() ?: 0.0,
+                                    advanceAmount = advanceText.toDoubleOrNull() ?: 0.0,
+                                    note = note.trim().ifBlank { null }
+                                )
+                            )
+                            showAddDialog = false
+                        }
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        if (orders.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("No advance orders yet. Tap + to add one.")
+            }
+        } else {
+            LazyColumn {
+                items(orders, key = { it.id }) { order ->
+                    val balance = (order.totalEstimate - order.advanceAmount).coerceAtLeast(0.0)
+                    ListItem(
+                        headlineContent = { Text("${order.orderNo} · ${order.customerName}", fontWeight = FontWeight.Medium) },
+                        supportingContent = {
+                            Column {
+                                Text(order.itemsDescription)
+                                Text(DateFmt.full(order.createdAt))
+                                Text("Advance ${Money.format(order.advanceAmount)} · Balance ${Money.format(balance)} · ${order.status}")
+                            }
+                        },
+                        trailingContent = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = {
+                                    val text = buildString {
+                                        appendLine("Advance order receipt")
+                                        appendLine(order.orderNo)
+                                        appendLine(DateFmt.full(order.createdAt))
+                                        appendLine("Customer: ${order.customerName}")
+                                        appendLine("Item(s): ${order.itemsDescription}")
+                                        if (order.totalEstimate > 0) appendLine("Estimated total: ${Money.format(order.totalEstimate)}")
+                                        appendLine("Advance received: ${Money.format(order.advanceAmount)}")
+                                        appendLine("Balance due: ${Money.format(balance)}")
+                                        if (!order.note.isNullOrBlank()) appendLine("Note: ${order.note}")
+                                    }
+                                    val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(android.content.Intent.EXTRA_TEXT, text)
+                                    }
+                                    context.startActivity(android.content.Intent.createChooser(intent, "Share advance receipt"))
+                                }) {
+                                    Icon(Icons.Default.Share, contentDescription = "Share receipt")
+                                }
+                                if (order.status == "PENDING") {
+                                    TextButton(onClick = {
+                                        scope.launch { repository.updateAdvanceOrderStatus(order, "FULFILLED") }
+                                    }) { Text("Fulfilled") }
+                                }
+                            }
+                        }
+                    )
+                    HorizontalDivider()
+                }
+            }
+        }
+        FloatingActionButton(
+            onClick = { showAddDialog = true },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)
+        ) {
+            Icon(Icons.Default.Add, contentDescription = "Add advance order")
         }
     }
 }

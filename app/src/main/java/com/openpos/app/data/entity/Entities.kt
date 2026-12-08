@@ -115,7 +115,14 @@ data class SaleItem(
     /** Unit this line was sold in ("pcs", "kg", …) — copied from the product at sale time. */
     val unit: String = "pcs",
     /** Free-text description printed under this line on the receipt (e.g. a size, color, spec). */
-    val note: String? = null
+    val note: String? = null,
+    /**
+     * When this line couldn't be fulfilled from this shop's own stock and
+     * was instead sourced from another shop nearby to keep the customer
+     * served, the name of that shop (and any note, e.g. a cost owed to
+     * them). Null for an ordinary sale from this shop's own stock.
+     */
+    val sourcedFromShop: String? = null
 )
 
 @Entity(tableName = "expense_categories")
@@ -239,7 +246,52 @@ data class StaffUser(
     val pin: String,
     val role: String = "CASHIER", // "ADMIN" or "CASHIER"
     val isActive: Boolean = true,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    /**
+     * Comma-separated list of extra permission keys this CASHIER is
+     * granted beyond basic selling (see Permissions.kt) — ignored for an
+     * ADMIN, who always has everything. Empty by default: a brand-new
+     * staff account starts with only the Sell screen.
+     */
+    val permissions: String = ""
+)
+
+/**
+ * Money this shop owes someone else — a supplier, a landlord, another
+ * shop that covered stock for us — tracked independently of sales, since
+ * a shop can owe money without ever having sold anything. Mirrors how
+ * [Sale.dueAmount] tracks what customers owe us, just in the other
+ * direction.
+ */
+@Entity(tableName = "payables")
+data class Payable(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val payeeName: String,
+    val totalAmount: Double,
+    val paidAmount: Double = 0.0,
+    val note: String? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val isSettled: Boolean = false
+)
+
+/**
+ * A customer pays something up front for an item that isn't in stock yet
+ * (or won't be bought in-shop at all right now) — distinct from a [Sale]
+ * because no stock moves and no sale completes until the order is
+ * fulfilled. Can later be turned into a real sale once the stock is in.
+ */
+@Entity(tableName = "advance_orders")
+data class AdvanceOrder(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val orderNo: String,
+    val customerName: String,
+    val customerId: Long? = null,
+    val itemsDescription: String,
+    val totalEstimate: Double,
+    val advanceAmount: Double,
+    val note: String? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val status: String = "PENDING" // PENDING, FULFILLED, CANCELLED
 )
 
 /**

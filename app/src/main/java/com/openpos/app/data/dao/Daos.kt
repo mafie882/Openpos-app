@@ -264,6 +264,54 @@ interface QuotationDao {
 }
 
 @Dao
+interface PayableDao {
+    @Query("SELECT * FROM payables ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<Payable>>
+
+    @Query("SELECT * FROM payables")
+    suspend fun getAll(): List<Payable>
+
+    @Query("SELECT * FROM payables WHERE id = :id")
+    suspend fun getById(id: Long): Payable?
+
+    @Insert
+    suspend fun insert(payable: Payable): Long
+
+    @Insert
+    suspend fun insertAll(payables: List<Payable>)
+
+    @Update
+    suspend fun update(payable: Payable)
+
+    @Delete
+    suspend fun delete(payable: Payable)
+}
+
+@Dao
+interface AdvanceOrderDao {
+    @Query("SELECT * FROM advance_orders ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<AdvanceOrder>>
+
+    @Query("SELECT * FROM advance_orders")
+    suspend fun getAll(): List<AdvanceOrder>
+
+    @Query("SELECT * FROM advance_orders WHERE id = :id")
+    suspend fun getById(id: Long): AdvanceOrder?
+
+    @Insert
+    suspend fun insert(order: AdvanceOrder): Long
+
+    @Insert
+    suspend fun insertAll(orders: List<AdvanceOrder>)
+
+    @Update
+    suspend fun update(order: AdvanceOrder)
+
+    @Delete
+    suspend fun delete(order: AdvanceOrder)
+}
+
+@Dao
 interface StaffUserDao {
     @Query("SELECT * FROM staff_users ORDER BY name")
     fun observeAll(): Flow<List<StaffUser>>

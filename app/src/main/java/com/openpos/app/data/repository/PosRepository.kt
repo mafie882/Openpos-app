@@ -81,7 +81,8 @@ class PosRepository(private val db: AppDatabase) {
         val taxPercent: Double,
         val lineDiscount: Double,
         val unit: String = "pcs",
-        val note: String? = null
+        val note: String? = null,
+        val sourcedFromShop: String? = null
     ) {
         val lineSubtotal get() = quantity * unitPrice
         val lineTax get() = (lineSubtotal - lineDiscount) * (taxPercent / 100.0)
@@ -148,7 +149,8 @@ class PosRepository(private val db: AppDatabase) {
                     taxPercent = line.taxPercent,
                     lineDiscount = line.lineDiscount,
                     unit = line.unit,
-                    note = line.note
+                    note = line.note,
+                    sourcedFromShop = line.sourcedFromShop
                 )
             )
             val product = line.product
@@ -304,6 +306,35 @@ class PosRepository(private val db: AppDatabase) {
     suspend fun saveQuotation(quotation: Quotation): Long = db.quotationDao().insert(quotation)
     suspend fun deleteQuotation(quotation: Quotation) = db.quotationDao().delete(quotation)
 
+    // ---- Payables (money this shop owes someone else, independent of any sale) ----
+    fun observePayables(): Flow<List<Payable>> = db.payableDao().observeAll()
+    suspend fun savePayable(payable: Payable): Long =
+        if (payable.id == 0L) db.payableDao().insert(payable) else {
+            db.payableDao().update(payable); payable.id
+        }
+    suspend fun deletePayable(payable: Payable) = db.payableDao().delete(payable)
+
+    /** Records a payment this shop makes toward a payable, marking it settled once fully paid. */
+    suspend fun payTowardPayable(payable: Payable, amount: Double) {
+        val remaining = (payable.totalAmount - payable.paidAmount).coerceAtLeast(0.0)
+        val applied = amount.coerceIn(0.0, remaining)
+        if (applied <= 0.0) return
+        val newPaid = payable.paidAmount + applied
+        db.payableDao().update(
+            payable.copy(paidAmount = newPaid, isSettled = newPaid >= payable.totalAmount - 0.009)
+        )
+    }
+
+    // ---- Advance orders (customer pays up front for stock that isn't in yet) ----
+    fun observeAdvanceOrders(): Flow<List<AdvanceOrder>> = db.advanceOrderDao().observeAll()
+    suspend fun saveAdvanceOrder(order: AdvanceOrder): Long =
+        if (order.id == 0L) db.advanceOrderDao().insert(order) else {
+            db.advanceOrderDao().update(order); order.id
+        }
+    suspend fun deleteAdvanceOrder(order: AdvanceOrder) = db.advanceOrderDao().delete(order)
+    suspend fun updateAdvanceOrderStatus(order: AdvanceOrder, status: String) =
+        db.advanceOrderDao().update(order.copy(status = status))
+
     // ---- Backup / restore (raw access for BackupManager) ----
     suspend fun wipeAndRestore(
         categories: List<Category>,
@@ -318,7 +349,9 @@ class PosRepository(private val db: AppDatabase) {
         refunds: List<Refund> = emptyList(),
         refundItems: List<RefundItem> = emptyList(),
         staff: List<StaffUser> = emptyList(),
-        quotations: List<Quotation> = emptyList()
+        quotations: List<Quotation> = emptyList(),
+        payables: List<Payable> = emptyList(),
+        advanceOrders: List<AdvanceOrder> = emptyList()
     ) = withContext(Dispatchers.IO) {
         // clearAllTables() is a blocking call, so this whole restore runs
         // off the main thread.
@@ -338,6 +371,8 @@ class PosRepository(private val db: AppDatabase) {
         db.refundItemDao().insertAll(refundItems)
         db.staffUserDao().insertAll(staff)
         db.quotationDao().insertAll(quotations)
+        db.payableDao().insertAll(payables)
+        db.advanceOrderDao().insertAll(advanceOrders)
         Unit
     }
 

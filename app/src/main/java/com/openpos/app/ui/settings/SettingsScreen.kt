@@ -22,6 +22,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import com.openpos.app.data.SettingsPrefs
@@ -68,6 +70,8 @@ fun SettingsScreen(
     var showCustomerNameOnBill by remember { mutableStateOf(SettingsPrefs.showCustomerNameOnBill(context)) }
     var showBusinessAddressOnBill by remember { mutableStateOf(SettingsPrefs.showBusinessAddressOnBill(context)) }
     var showBusinessPhoneOnBill by remember { mutableStateOf(SettingsPrefs.showBusinessPhoneOnBill(context)) }
+    var billFontSize by remember { mutableStateOf(SettingsPrefs.billFontSize(context)) }
+    var billFieldOrder by remember { mutableStateOf(SettingsPrefs.billFieldOrder(context)) }
 
     val logoPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -247,10 +251,15 @@ fun SettingsScreen(
             HorizontalDivider()
             Spacer(Modifier.height(16.dp))
 
-            Text("Credit sales", style = MaterialTheme.typography.titleMedium)
+            Text("Money", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Who owes this shop, who this shop owes, and advance orders paid for up front.",
+                style = MaterialTheme.typography.bodySmall
+            )
             Spacer(Modifier.height(8.dp))
             OutlinedButton(onClick = onOpenCreditSales, modifier = Modifier.fillMaxWidth()) {
-                Text("View who owes money (due / credit sales)")
+                Text("Credit, payables & advance orders")
             }
 
             Spacer(Modifier.height(32.dp))
@@ -472,6 +481,68 @@ fun SettingsScreen(
                 billToggle("Total amount in words", showAmountInWordsOnBill) {
                     showAmountInWordsOnBill = it
                     SettingsPrefs.setShowAmountInWordsOnBill(context, it)
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Text("Text size", style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("SMALL" to "Small", "MEDIUM" to "Normal", "LARGE" to "Large").forEach { (value, label) ->
+                        FilterChip(
+                            selected = billFontSize == value,
+                            onClick = { billFontSize = value; SettingsPrefs.setBillFontSize(context, value) },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Text("Field order", style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Move business address/phone and customer/staff name up or down — they're " +
+                        "printed in this order on every bill.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(Modifier.height(8.dp))
+                val fieldLabels = mapOf(
+                    "ADDRESS" to "Business address",
+                    "PHONE" to "Business phone",
+                    "CUSTOMER" to "Customer name",
+                    "STAFF" to "Staff name"
+                )
+                billFieldOrder.forEachIndexed { index, key ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(fieldLabels[key] ?: key)
+                        Row {
+                            IconButton(
+                                enabled = index > 0,
+                                onClick = {
+                                    val newOrder = billFieldOrder.toMutableList()
+                                    val tmp = newOrder[index - 1]
+                                    newOrder[index - 1] = newOrder[index]
+                                    newOrder[index] = tmp
+                                    billFieldOrder = newOrder
+                                    SettingsPrefs.setBillFieldOrder(context, newOrder)
+                                }
+                            ) { Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Move up") }
+                            IconButton(
+                                enabled = index < billFieldOrder.size - 1,
+                                onClick = {
+                                    val newOrder = billFieldOrder.toMutableList()
+                                    val tmp = newOrder[index + 1]
+                                    newOrder[index + 1] = newOrder[index]
+                                    newOrder[index] = tmp
+                                    billFieldOrder = newOrder
+                                    SettingsPrefs.setBillFieldOrder(context, newOrder)
+                                }
+                            ) { Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Move down") }
+                        }
+                    }
                 }
 
                 Spacer(Modifier.height(32.dp))

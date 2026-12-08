@@ -34,7 +34,9 @@ data class ReportSummary(
     /** How money actually came in during the period: "Cash", "Card", "Bank transfer (X Bank)", etc, each with the amount received. */
     val paymentBreakdown: List<Pair<String, Double>> = emptyList(),
     /** Total still owed by customers on sales made during this period (due/credit). */
-    val outstandingDue: Double = 0.0
+    val outstandingDue: Double = 0.0,
+    /** Advance payments received on new advance orders placed during this period. */
+    val totalAdvanceReceived: Double = 0.0
 )
 
 class ReportsViewModel(private val repository: PosRepository) : ViewModel() {
@@ -156,6 +158,9 @@ class ReportsViewModel(private val repository: PosRepository) : ViewModel() {
                 .sortedByDescending { it.second }
 
             val outstandingDue = sales.sumOf { it.dueAmount }
+            val advanceOrders = repository.rawDb().advanceOrderDao().getAll()
+                .filter { it.createdAt in from until to + 1 }
+            val totalAdvanceReceived = advanceOrders.sumOf { it.advanceAmount }
 
             summary = ReportSummary(
                 totalSales = totalSales,
@@ -168,7 +173,8 @@ class ReportsViewModel(private val repository: PosRepository) : ViewModel() {
                 points = points,
                 topProducts = topProducts,
                 paymentBreakdown = paymentBreakdown,
-                outstandingDue = outstandingDue
+                outstandingDue = outstandingDue,
+                totalAdvanceReceived = totalAdvanceReceived
             )
         }
     }

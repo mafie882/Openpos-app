@@ -34,6 +34,11 @@ object EscPos {
         write(ESC); write('E'.code); write(if (on) 1 else 0)
     }
 
+    /** GS ! n — double-height + double-width text when [big] is true, normal size otherwise. */
+    private fun ByteArrayOutputStream.bigText(big: Boolean) {
+        write(GS); write('!'.code); write(if (big) 0x11 else 0x00)
+    }
+
     private fun ByteArrayOutputStream.feedAndCut() {
         write('\n'.code); write('\n'.code); write('\n'.code)
         write(GS); write('V'.code); write(1) // partial cut; ignored harmlessly if unsupported
@@ -52,7 +57,9 @@ object EscPos {
         showItemNotes: Boolean = true,
         showCustomerName: Boolean = true,
         showBusinessAddress: Boolean = true,
-        showBusinessPhone: Boolean = true
+        showBusinessPhone: Boolean = true,
+        fontSize: String = "MEDIUM",
+        fieldOrder: List<String> = com.openpos.app.data.SettingsPrefs.defaultBillFieldOrder
     ): ByteArray {
         val lineWidth = lineWidthFor(paperWidthMm)
         val out = ByteArrayOutputStream()
@@ -60,14 +67,20 @@ object EscPos {
 
         out.align(true)
         out.bold(true)
+        if (fontSize == "LARGE") out.bigText(true)
         out.line(storeName)
+        if (fontSize == "LARGE") out.bigText(false)
         out.bold(false)
-        if (showBusinessAddress && !businessAddress.isNullOrBlank()) out.line(businessAddress)
-        if (showBusinessPhone && !businessPhone.isNullOrBlank()) out.line(businessPhone)
         out.line(sale.invoiceNo)
         out.line(DateFmt.full(sale.createdAt))
-        if (showCustomerName && !sale.customerName.isNullOrBlank()) out.line("Customer: ${sale.customerName}")
-        if (showStaffName && !sale.staffName.isNullOrBlank()) out.line("Served by: ${sale.staffName}")
+        fieldOrder.forEach { key ->
+            when (key) {
+                "ADDRESS" -> if (showBusinessAddress && !businessAddress.isNullOrBlank()) out.line(businessAddress)
+                "PHONE" -> if (showBusinessPhone && !businessPhone.isNullOrBlank()) out.line(businessPhone)
+                "CUSTOMER" -> if (showCustomerName && !sale.customerName.isNullOrBlank()) out.line("Customer: ${sale.customerName}")
+                "STAFF" -> if (showStaffName && !sale.staffName.isNullOrBlank()) out.line("Served by: ${sale.staffName}")
+            }
+        }
         out.align(false)
         out.line("-".repeat(lineWidth))
 

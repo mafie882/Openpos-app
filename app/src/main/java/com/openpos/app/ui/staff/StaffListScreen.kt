@@ -14,7 +14,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.openpos.app.data.Permission
 import com.openpos.app.data.entity.StaffUser
+import com.openpos.app.data.permissionSet
+import com.openpos.app.data.permissionsToString
 import com.openpos.app.ui.common.appViewModel
 
 private val roles = listOf("CASHIER", "ADMIN")
@@ -95,6 +98,7 @@ private fun StaffEditDialog(
     var pin by remember { mutableStateOf(initial?.pin ?: "") }
     var role by remember { mutableStateOf(initial?.role ?: "CASHIER") }
     var isActive by remember { mutableStateOf(initial?.isActive ?: true) }
+    var permissions by remember { mutableStateOf(initial?.permissionSet() ?: emptySet()) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -123,6 +127,32 @@ private fun StaffEditDialog(
                         Text("Active")
                     }
                 }
+                if (role == "CASHIER") {
+                    Spacer(Modifier.height(16.dp))
+                    HorizontalDivider()
+                    Spacer(Modifier.height(8.dp))
+                    Text("Special permissions", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        "Off by default — a new cashier only sees the Sell screen.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Permission.all.forEach { (key, label) ->
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(label, style = MaterialTheme.typography.bodyMedium)
+                            Switch(
+                                checked = key in permissions,
+                                onCheckedChange = { checked ->
+                                    permissions = if (checked) permissions + key else permissions - key
+                                }
+                            )
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
@@ -134,7 +164,8 @@ private fun StaffEditDialog(
                             name = name.trim(),
                             pin = pin,
                             role = role,
-                            isActive = isActive
+                            isActive = isActive,
+                            permissions = permissionsToString(permissions)
                         )
                     )
                 }

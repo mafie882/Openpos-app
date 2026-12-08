@@ -176,7 +176,7 @@ fun ReportsScreen() {
             Spacer(Modifier.height(24.dp))
             SummaryCard(summary)
 
-            if (summary.paymentBreakdown.isNotEmpty() || summary.outstandingDue > 0) {
+            if (summary.paymentBreakdown.isNotEmpty() || summary.outstandingDue > 0 || summary.totalAdvanceReceived > 0) {
                 Spacer(Modifier.height(24.dp))
                 Text("How money came in", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
@@ -184,6 +184,9 @@ fun ReportsScreen() {
                     Column(Modifier.padding(16.dp)) {
                         summary.paymentBreakdown.forEach { (label, amount) ->
                             StatRow(label, amount)
+                        }
+                        if (summary.totalAdvanceReceived > 0) {
+                            StatRow("Advance payments received", summary.totalAdvanceReceived)
                         }
                         if (summary.outstandingDue > 0) {
                             HorizontalDivider(Modifier.padding(vertical = 6.dp))

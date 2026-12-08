@@ -17,6 +17,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.openpos.app.data.permissionSet
 import com.openpos.app.ui.cart.CartScreen
 import com.openpos.app.ui.cart.CartViewModel
 import com.openpos.app.ui.cart.CheckoutScreen
@@ -60,7 +61,9 @@ fun OpenPosNavGraph() {
 
     val requirePin = remember { SettingsPrefs.requireStaffPin(context) }
     if (requirePin && cartViewModel.loggedInStaffId == null) {
-        PinLockScreen(onUnlocked = { id, name, role -> cartViewModel.logInStaff(id, name, role) })
+        PinLockScreen(onUnlocked = { staff ->
+            cartViewModel.logInStaff(staff.id, staff.name, staff.role, staff.permissionSet())
+        })
         return
     }
 
@@ -143,7 +146,7 @@ fun OpenPosNavGraph() {
             }
             composable(Screen.Receipt.route) { backStackEntry ->
                 val saleId = backStackEntry.arguments?.getString("saleId")?.toLongOrNull() ?: 0L
-                ReceiptScreen(saleId = saleId, onDone = {
+                ReceiptScreen(saleId = saleId, cartViewModel = cartViewModel, onDone = {
                     navController.popBackStack(Screen.Products.route, inclusive = false)
                 })
             }
@@ -164,7 +167,9 @@ fun OpenPosNavGraph() {
                 ExpenseEditScreen(expenseId = id, onDone = { navController.popBackStack() })
             }
             composable(Screen.Reports.route) {
-                ReportsScreen()
+                com.openpos.app.ui.common.RequiresPermission(cartViewModel, com.openpos.app.data.Permission.VIEW_REPORTS) {
+                    ReportsScreen()
+                }
             }
             composable(Screen.Settings.route) {
                 SettingsScreen(
@@ -186,10 +191,12 @@ fun OpenPosNavGraph() {
                 )
             }
             composable(Screen.CreditSales.route) {
-                CreditSalesScreen(
-                    onBack = { navController.popBackStack() },
-                    onOpenReceipt = { id -> navController.navigate(Screen.Receipt.create(id)) }
-                )
+                com.openpos.app.ui.common.RequiresPermission(cartViewModel, com.openpos.app.data.Permission.MANAGE_CREDIT_DUE) {
+                    CreditSalesScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenReceipt = { id -> navController.navigate(Screen.Receipt.create(id)) }
+                    )
+                }
             }
             composable(Screen.Staff.route) {
                 StaffListScreen(onBack = { navController.popBackStack() })

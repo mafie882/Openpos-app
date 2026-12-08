@@ -32,7 +32,9 @@ class BackupManager(private val repository: PosRepository) {
         val refunds: List<Refund> = emptyList(),
         val refundItems: List<RefundItem> = emptyList(),
         val staff: List<StaffUser> = emptyList(),
-        val quotations: List<Quotation> = emptyList()
+        val quotations: List<Quotation> = emptyList(),
+        val payables: List<Payable> = emptyList(),
+        val advanceOrders: List<AdvanceOrder> = emptyList()
     )
 
     private val gson = GsonBuilder().setPrettyPrinting().create()
@@ -50,7 +52,8 @@ class BackupManager(private val repository: PosRepository) {
         CUSTOMERS("Customers"),
         STAFF("Staff accounts"),
         EXPENSES("Expenses"),
-        HELD_AND_QUOTES("Held orders & quotations")
+        HELD_AND_QUOTES("Held orders & quotations"),
+        ADVANCE_AND_PAYABLES("Advance orders & payables (money owed to others)")
     }
 
     suspend fun exportTo(context: Context, uri: Uri, categories: Set<BackupCategory> = BackupCategory.entries.toSet()) {
@@ -67,7 +70,9 @@ class BackupManager(private val repository: PosRepository) {
             refunds = if (BackupCategory.SALES in categories) repository.rawDb().refundDao().getAll() else emptyList(),
             refundItems = if (BackupCategory.SALES in categories) repository.rawDb().refundItemDao().getAll() else emptyList(),
             staff = if (BackupCategory.STAFF in categories) repository.allStaff() else emptyList(),
-            quotations = if (BackupCategory.HELD_AND_QUOTES in categories) repository.rawDb().quotationDao().getAll() else emptyList()
+            quotations = if (BackupCategory.HELD_AND_QUOTES in categories) repository.rawDb().quotationDao().getAll() else emptyList(),
+            payables = if (BackupCategory.ADVANCE_AND_PAYABLES in categories) repository.rawDb().payableDao().getAll() else emptyList(),
+            advanceOrders = if (BackupCategory.ADVANCE_AND_PAYABLES in categories) repository.rawDb().advanceOrderDao().getAll() else emptyList()
         )
         withContext(Dispatchers.IO) {
             context.contentResolver.openOutputStream(uri)?.use { out ->
@@ -96,7 +101,9 @@ class BackupManager(private val repository: PosRepository) {
             refunds = backup.refunds,
             refundItems = backup.refundItems,
             staff = backup.staff,
-            quotations = backup.quotations
+            quotations = backup.quotations,
+            payables = backup.payables,
+            advanceOrders = backup.advanceOrders
         )
     }
 }

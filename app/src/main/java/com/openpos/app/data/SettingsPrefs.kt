@@ -28,6 +28,11 @@ object SettingsPrefs {
     private const val KEY_SHOW_CUSTOMER_NAME = "show_customer_name_on_bill"
     private const val KEY_SHOW_BUSINESS_ADDRESS = "show_business_address_on_bill"
     private const val KEY_SHOW_BUSINESS_PHONE = "show_business_phone_on_bill"
+    private const val KEY_BILL_FONT_SIZE = "bill_font_size"
+    private const val KEY_BILL_FIELD_ORDER = "bill_field_order"
+
+    /** The default order of the reorderable header fields on a bill. */
+    val defaultBillFieldOrder = listOf("ADDRESS", "PHONE", "CUSTOMER", "STAFF")
 
     private val defaultBankNames = listOf(
         "Dutch-Bangla Bank", "BRAC Bank", "Islami Bank", "Sonali Bank", "City Bank"
@@ -148,4 +153,20 @@ object SettingsPrefs {
 
     fun showBusinessPhoneOnBill(context: Context): Boolean = prefs(context).getBoolean(KEY_SHOW_BUSINESS_PHONE, true)
     fun setShowBusinessPhoneOnBill(context: Context, value: Boolean) { prefs(context).edit().putBoolean(KEY_SHOW_BUSINESS_PHONE, value).apply() }
+
+    /** "SMALL", "MEDIUM" (default) or "LARGE" — scales text on every bill renderer. */
+    fun billFontSize(context: Context): String = prefs(context).getString(KEY_BILL_FONT_SIZE, "MEDIUM") ?: "MEDIUM"
+    fun setBillFontSize(context: Context, size: String) { prefs(context).edit().putString(KEY_BILL_FONT_SIZE, size).apply() }
+
+    /** Order of the reorderable header fields — see [defaultBillFieldOrder]. */
+    fun billFieldOrder(context: Context): List<String> {
+        val raw = prefs(context).getString(KEY_BILL_FIELD_ORDER, null) ?: return defaultBillFieldOrder
+        val saved = raw.split(SEP).filter { it.isNotBlank() }
+        // Guard against a stale/corrupt list missing a key (e.g. after an app update).
+        return if (saved.toSet() == defaultBillFieldOrder.toSet()) saved else defaultBillFieldOrder
+    }
+
+    fun setBillFieldOrder(context: Context, order: List<String>) {
+        prefs(context).edit().putString(KEY_BILL_FIELD_ORDER, order.joinToString(SEP)).apply()
+    }
 }

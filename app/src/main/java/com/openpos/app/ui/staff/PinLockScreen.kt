@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.openpos.app.data.entity.StaffUser
 import com.openpos.app.ui.common.appViewModel
 import kotlinx.coroutines.launch
 
@@ -18,7 +19,7 @@ import kotlinx.coroutines.launch
  * is no server round-trip, no account, nothing to fail without a network.
  */
 @Composable
-fun PinLockScreen(onUnlocked: (id: Long, name: String, role: String) -> Unit) {
+fun PinLockScreen(onUnlocked: (StaffUser) -> Unit) {
     val vm = appViewModel { app -> StaffViewModel(app.repository) }
     val scope = rememberCoroutineScope()
     var pin by remember { mutableStateOf("") }
@@ -41,9 +42,9 @@ fun PinLockScreen(onUnlocked: (id: Long, name: String, role: String) -> Unit) {
                     // An admin PIN is allowed to continue through the Staff tab too —
                     // admins already have full access everywhere, so there's no need
                     // to make them switch tabs first.
-                    onUnlocked(staff.id, staff.name, staff.role)
+                    onUnlocked(staff)
                 }
-                else -> onUnlocked(staff.id, staff.name, staff.role)
+                else -> onUnlocked(staff)
             }
         }
     }

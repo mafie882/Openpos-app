@@ -137,20 +137,36 @@ fun CartScreen(
         val line = lines.getOrNull(index)
         if (line != null) {
             var text by remember(index) { mutableStateOf(line.note ?: "") }
+            var sourcedFrom by remember(index) { mutableStateOf(line.sourcedFromShop ?: "") }
             AlertDialog(
                 onDismissRequest = { editingNoteIndex = null },
                 title = { Text("Description for ${line.name}") },
                 text = {
-                    OutlinedTextField(
-                        value = text,
-                        onValueChange = { text = it },
-                        label = { Text("Shown on the printed/shared receipt") },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    Column {
+                        OutlinedTextField(
+                            value = text,
+                            onValueChange = { text = it },
+                            label = { Text("Shown on the printed/shared receipt") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = sourcedFrom,
+                            onValueChange = { sourcedFrom = it },
+                            label = { Text("Sourced from another shop? (optional)") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            "Fill this in if our stock ran out and this item came from a " +
+                                "nearby shop instead — kept for your own records only.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 },
                 confirmButton = {
                     TextButton(onClick = {
                         cartViewModel.setLineNote(index, text)
+                        cartViewModel.setLineSourcedFrom(index, sourcedFrom)
                         editingNoteIndex = null
                     }) { Text("Save") }
                 },

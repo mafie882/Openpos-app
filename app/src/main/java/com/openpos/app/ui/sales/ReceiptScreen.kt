@@ -37,7 +37,7 @@ import android.util.Base64
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReceiptScreen(saleId: Long, onDone: () -> Unit) {
+fun ReceiptScreen(saleId: Long, cartViewModel: com.openpos.app.ui.cart.CartViewModel? = null, onDone: () -> Unit) {
     val vm = appViewModel { app -> SalesViewModel(app.repository) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -125,7 +125,9 @@ fun ReceiptScreen(saleId: Long, onDone: () -> Unit) {
                             showItemNotes = SettingsPrefs.showItemNotesOnBill(context),
                             showCustomerName = SettingsPrefs.showCustomerNameOnBill(context),
                             showBusinessAddress = SettingsPrefs.showBusinessAddressOnBill(context),
-                            showBusinessPhone = SettingsPrefs.showBusinessPhoneOnBill(context)
+                            showBusinessPhone = SettingsPrefs.showBusinessPhoneOnBill(context),
+                            fontSize = SettingsPrefs.billFontSize(context),
+                            fieldOrder = SettingsPrefs.billFieldOrder(context)
                         )
                         val result = BtPrinter.print(context, address, bytes)
                         val msg = if (result.isSuccess) "Sent to printer" else "Couldn't reach printer"
@@ -144,7 +146,9 @@ fun ReceiptScreen(saleId: Long, onDone: () -> Unit) {
                     IconButton(onClick = { showPrintMethodDialog = true }) {
                         Icon(Icons.Default.Print, contentDescription = "Print receipt")
                     }
-                    val canRefund = sale?.let { it.refundedAmount < it.total } ?: false
+                    val requireStaffPin = remember { SettingsPrefs.requireStaffPin(context) }
+                    val canProcessRefunds = cartViewModel?.hasPermission(requireStaffPin, com.openpos.app.data.Permission.PROCESS_REFUNDS) ?: true
+                    val canRefund = canProcessRefunds && (sale?.let { it.refundedAmount < it.total } ?: false)
                     if (canRefund) {
                         IconButton(onClick = { showRefundDialog = true }) {
                             Icon(Icons.Default.Undo, contentDescription = "Refund")
@@ -200,7 +204,18 @@ fun ReceiptScreen(saleId: Long, onDone: () -> Unit) {
         val showCustomerName = remember { SettingsPrefs.showCustomerNameOnBill(context) }
         val showBusinessAddress = remember { SettingsPrefs.showBusinessAddressOnBill(context) }
         val showBusinessPhone = remember { SettingsPrefs.showBusinessPhoneOnBill(context) }
+        val fieldOrder = remember { SettingsPrefs.billFieldOrder(context) }
+        val addressBeforePhone = fieldOrder.indexOf("ADDRESS") <= fieldOrder.indexOf("PHONE")
+        val customerBeforeStaff = fieldOrder.indexOf("CUSTOMER") <= fieldOrder.indexOf("STAFF")
+        val fontScale = when (SettingsPrefs.billFontSize(context)) {
+            "SMALL" -> 0.85f
+            "LARGE" -> 1.25f
+            else -> 1f
+        }
 
+        val baseDensity = androidx.compose.ui.platform.LocalDensity.current
+        val scaledDensity = androidx.compose.ui.unit.Density(baseDensity.density, baseDensity.fontScale * fontScale)
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides scaledDensity) {
         LazyColumn(Modifier.padding(padding).padding(16.dp)) {
             item {
                 if (!logoPath.isNullOrBlank()) {
@@ -211,18 +226,16 @@ fun ReceiptScreen(saleId: Long, onDone: () -> Unit) {
                 }
                 if (businessName.isNotBlank()) {
                     Text(businessName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    if (showBusinessAddress && businessAddress.isNotBlank()) Text(businessAddress, style = MaterialTheme.typography.bodySmall)
-                    if (showBusinessPhone && businessPhone.isNotBlank()) Text(businessPhone, style = MaterialTheme.typography.bodySmall)
+                    @Composable fun addressLine() { if (showBusinessAddress && businessAddress.isNotBlank()) Text(businessAddress, style = MaterialTheme.typography.bodySmall) }
+                    @Composable fun phoneLine() { if (showBusinessPhone && businessPhone.isNotBlank()) Text(businessPhone, style = MaterialTheme.typography.bodySmall) }
+                    if (addressBeforePhone) { addressLine(); phoneLine() } else { phoneLine(); addressLine() }
                     Spacer(Modifier.height(8.dp))
                 }
                 Text(s.invoiceNo, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(DateFmt.full(s.createdAt), style = MaterialTheme.typography.bodySmall)
-                if (showCustomerName && !s.customerName.isNullOrBlank()) {
-                    Text("Customer: ${s.customerName}")
-                }
-                if (showStaffName && !s.staffName.isNullOrBlank()) {
-                    Text("Served by: ${s.staffName}", style = MaterialTheme.typography.bodySmall)
-                }
+                @Composable fun customerLine() { if (showCustomerName && !s.customerName.isNullOrBlank()) Text("Customer: ${s.customerName}") }
+                @Composable fun staffLine() { if (showStaffName && !s.staffName.isNullOrBlank()) Text("Served by: ${s.staffName}", style = MaterialTheme.typography.bodySmall) }
+                if (customerBeforeStaff) { customerLine(); staffLine() } else { staffLine(); customerLine() }
                 Spacer(Modifier.height(16.dp))
                 HorizontalDivider()
             }
@@ -242,6 +255,15 @@ fun ReceiptScreen(saleId: Long, onDone: () -> Unit) {
                                 item.note,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (!item.sourcedFromShop.isNullOrBlank()) {
+                            // Internal record only — never printed/shared on the
+                            // customer-facing text, A4 or thermal receipts.
+                            Text(
+                                "Sourced from: ${item.sourcedFromShop}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.tertiary
                             )
                         }
                     }
@@ -298,6 +320,7 @@ fun ReceiptScreen(saleId: Long, onDone: () -> Unit) {
                 )
             }
         }
+        }
     }
 }
 
@@ -320,16 +343,21 @@ private fun buildReceiptText(context: android.content.Context, sale: Sale, items
     val showCustomerName = SettingsPrefs.showCustomerNameOnBill(context)
     val showBusinessAddress = SettingsPrefs.showBusinessAddressOnBill(context)
     val showBusinessPhone = SettingsPrefs.showBusinessPhoneOnBill(context)
+    val fieldOrder = SettingsPrefs.billFieldOrder(context)
+    val addressBeforePhone = fieldOrder.indexOf("ADDRESS") <= fieldOrder.indexOf("PHONE")
+    val customerBeforeStaff = fieldOrder.indexOf("CUSTOMER") <= fieldOrder.indexOf("STAFF")
     if (businessName.isNotBlank()) {
         sb.appendLine(businessName)
-        if (showBusinessAddress && businessAddress.isNotBlank()) sb.appendLine(businessAddress)
-        if (showBusinessPhone && businessPhone.isNotBlank()) sb.appendLine(businessPhone)
+        val addressLine = { if (showBusinessAddress && businessAddress.isNotBlank()) sb.appendLine(businessAddress) }
+        val phoneLine = { if (showBusinessPhone && businessPhone.isNotBlank()) sb.appendLine(businessPhone) }
+        if (addressBeforePhone) { addressLine(); phoneLine() } else { phoneLine(); addressLine() }
         sb.appendLine()
     }
     sb.appendLine(sale.invoiceNo)
     sb.appendLine(DateFmt.full(sale.createdAt))
-    if (showCustomerName && !sale.customerName.isNullOrBlank()) sb.appendLine("Customer: ${sale.customerName}")
-    if (showStaffName && !sale.staffName.isNullOrBlank()) sb.appendLine("Served by: ${sale.staffName}")
+    val customerLine = { if (showCustomerName && !sale.customerName.isNullOrBlank()) sb.appendLine("Customer: ${sale.customerName}") }
+    val staffLine = { if (showStaffName && !sale.staffName.isNullOrBlank()) sb.appendLine("Served by: ${sale.staffName}") }
+    if (customerBeforeStaff) { customerLine(); staffLine() } else { staffLine(); customerLine() }
     sb.appendLine("------------------------------")
     items.forEach {
         sb.appendLine("${it.productName}  x${it.quantity.trimZeros()}${it.unit}  ${Money.format(it.quantity * it.unitPrice - it.lineDiscount)}")
@@ -376,6 +404,14 @@ private fun buildReceiptHtml(context: android.content.Context, businessName: Str
     val showCustomerName = SettingsPrefs.showCustomerNameOnBill(context)
     val showBusinessAddress = SettingsPrefs.showBusinessAddressOnBill(context)
     val showBusinessPhone = SettingsPrefs.showBusinessPhoneOnBill(context)
+    val fieldOrder = SettingsPrefs.billFieldOrder(context)
+    val addressBeforePhone = fieldOrder.indexOf("ADDRESS") <= fieldOrder.indexOf("PHONE")
+    val customerBeforeStaff = fieldOrder.indexOf("CUSTOMER") <= fieldOrder.indexOf("STAFF")
+    val fontSizePx = when (SettingsPrefs.billFontSize(context)) {
+        "SMALL" -> 12
+        "LARGE" -> 17
+        else -> 14
+    }
     val logoDataUri = SettingsPrefs.businessLogoPath(context)?.let { path ->
         try {
             val bytes = File(path).takeIf { it.exists() }?.readBytes()
@@ -414,7 +450,7 @@ private fun buildReceiptHtml(context: android.content.Context, businessName: Str
         <head>
         <meta charset="utf-8">
         <style>
-          body { font-family: sans-serif; color: #111; padding: 24px; }
+          body { font-family: sans-serif; color: #111; padding: 24px; font-size: ${fontSizePx}px; }
           .header { text-align: center; margin-bottom: 24px; }
           .header h1 { margin: 0 0 4px 0; font-size: 22px; }
           .header .muted { color: #555; font-size: 13px; }
@@ -440,17 +476,22 @@ private fun buildReceiptHtml(context: android.content.Context, businessName: Str
           <div class="header">
             ${if (logoDataUri != null) "<img class=\"logo\" src=\"$logoDataUri\" />" else ""}
             ${if (businessName.isNotBlank()) "<h1>${escapeHtml(businessName)}</h1>" else ""}
-            ${if (showBusinessAddress && businessAddress.isNotBlank()) "<div class=\"muted\">${escapeHtml(businessAddress)}</div>" else ""}
-            ${if (showBusinessPhone && businessPhone.isNotBlank()) "<div class=\"muted\">${escapeHtml(businessPhone)}</div>" else ""}
+            ${
+                val addressDiv = if (showBusinessAddress && businessAddress.isNotBlank()) "<div class=\"muted\">${escapeHtml(businessAddress)}</div>" else ""
+                val phoneDiv = if (showBusinessPhone && businessPhone.isNotBlank()) "<div class=\"muted\">${escapeHtml(businessPhone)}</div>" else ""
+                if (addressBeforePhone) addressDiv + phoneDiv else phoneDiv + addressDiv
+            }
           </div>
           <div class="meta">
             <div>
               <div><strong>Invoice:</strong> ${escapeHtml(sale.invoiceNo)}</div>
               <div><strong>Date:</strong> ${DateFmt.full(sale.createdAt)}</div>
-              ${if (showCustomerName && !sale.customerName.isNullOrBlank()) "<div><strong>Customer:</strong> ${escapeHtml(sale.customerName)}</div>" else ""}
+              ${if (customerBeforeStaff && showCustomerName && !sale.customerName.isNullOrBlank()) "<div><strong>Customer:</strong> ${escapeHtml(sale.customerName)}</div>" else ""}
+              ${if (!customerBeforeStaff && showStaffName && !sale.staffName.isNullOrBlank()) "<div><strong>Served by:</strong> ${escapeHtml(sale.staffName)}</div>" else ""}
             </div>
             <div>
-              ${if (showStaffName && !sale.staffName.isNullOrBlank()) "<div><strong>Served by:</strong> ${escapeHtml(sale.staffName)}</div>" else ""}
+              ${if (customerBeforeStaff && showStaffName && !sale.staffName.isNullOrBlank()) "<div><strong>Served by:</strong> ${escapeHtml(sale.staffName)}</div>" else ""}
+              ${if (!customerBeforeStaff && showCustomerName && !sale.customerName.isNullOrBlank()) "<div><strong>Customer:</strong> ${escapeHtml(sale.customerName)}</div>" else ""}
               <div><strong>Payment:</strong> ${escapeHtml(methodLabel)}</div>
             </div>
           </div>

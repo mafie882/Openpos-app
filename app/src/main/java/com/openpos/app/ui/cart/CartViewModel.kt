@@ -25,7 +25,9 @@ data class CartLineUi(
     val taxPercent: Double,
     var lineDiscount: Double = 0.0,
     val unit: String = "pcs",
-    var note: String? = null
+    var note: String? = null,
+    /** Set when this line was sourced from another shop nearby instead of this shop's own stock. */
+    var sourcedFromShop: String? = null
 ) {
     val subtotal get() = quantity * unitPrice
     val tax get() = (subtotal - lineDiscount) * (taxPercent / 100.0)
@@ -86,18 +88,29 @@ class CartViewModel(private val repository: PosRepository) : ViewModel() {
     var loggedInStaffId by mutableStateOf<Long?>(null)
     var loggedInStaffName by mutableStateOf<String?>(null)
     var loggedInStaffRole by mutableStateOf<String?>(null)
+    var loggedInStaffPermissions by mutableStateOf<Set<String>>(emptySet())
 
-    fun logInStaff(id: Long, name: String, role: String) {
+    fun logInStaff(id: Long, name: String, role: String, permissions: Set<String> = emptySet()) {
         loggedInStaffId = id
         loggedInStaffName = name
         loggedInStaffRole = role
+        loggedInStaffPermissions = permissions
     }
 
     fun logOutStaff() {
         loggedInStaffId = null
         loggedInStaffName = null
         loggedInStaffRole = null
+        loggedInStaffPermissions = emptySet()
     }
+
+    /**
+     * True if there's no reason to restrict [key] right now: no staff PIN
+     * is required at all (single-person shop), the logged-in account is an
+     * admin, or that specific permission was granted to this cashier.
+     */
+    fun hasPermission(requireStaffPin: Boolean, key: String): Boolean =
+        !requireStaffPin || loggedInStaffRole == "ADMIN" || loggedInStaffPermissions.contains(key)
 
     val subTotal get() = lines.value.sumOf { it.subtotal }
     val taxTotal get() = lines.value.sumOf { it.tax }
@@ -147,6 +160,15 @@ class CartViewModel(private val repository: PosRepository) : ViewModel() {
         val existing = lines.value.toMutableList()
         if (index in existing.indices) {
             existing[index] = existing[index].copy(note = note.ifBlank { null })
+            lines.value = existing
+        }
+    }
+
+    /** Records that this line's stock came from another shop nearby rather than our own, when ours ran out. */
+    fun setLineSourcedFrom(index: Int, shopName: String) {
+        val existing = lines.value.toMutableList()
+        if (index in existing.indices) {
+            existing[index] = existing[index].copy(sourcedFromShop = shopName.ifBlank { null })
             lines.value = existing
         }
     }
@@ -337,7 +359,8 @@ class CartViewModel(private val repository: PosRepository) : ViewModel() {
                     taxPercent = it.taxPercent,
                     lineDiscount = it.lineDiscount,
                     unit = it.unit,
-                    note = it.note
+                    note = it.note,
+                    sourcedFromShop = it.sourcedFromShop
                 )
             }
             val resolvedCharges = extraCharges.map { ResolvedCharge(it.label, it.resolve(subTotal)) }

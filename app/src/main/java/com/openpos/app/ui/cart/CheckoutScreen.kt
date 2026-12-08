@@ -33,6 +33,8 @@ fun CheckoutScreen(
     val savedCustomers by customerVm.customers.collectAsState()
     val context = LocalContext.current
     val commonBanks = remember { SettingsPrefs.bankNames(context) }
+    val requireStaffPin = remember { SettingsPrefs.requireStaffPin(context) }
+    val canGiveDiscounts = cartViewModel.hasPermission(requireStaffPin, com.openpos.app.data.Permission.GIVE_DISCOUNTS)
     var discountText by remember { mutableStateOf(if (cartViewModel.orderDiscount == 0.0) "" else cartViewModel.orderDiscount.toString()) }
     var amountPaidText by remember { mutableStateOf("") }
     var selectedMethod by remember { mutableStateOf(paymentMethods.first()) }
@@ -122,8 +124,9 @@ fun CheckoutScreen(
 
             OutlinedTextField(
                 value = discountText,
-                onValueChange = { discountText = it },
-                label = { Text("Order discount") },
+                onValueChange = { if (canGiveDiscounts) discountText = it },
+                label = { Text(if (canGiveDiscounts) "Order discount" else "Order discount (needs admin permission)") },
+                enabled = canGiveDiscounts,
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.fillMaxWidth()
             )
