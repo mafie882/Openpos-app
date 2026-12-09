@@ -254,7 +254,7 @@ fun SettingsScreen(
             Text("Money", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
             Text(
-                "Who owes this shop, who this shop owes, and advance orders paid for up front.",
+                "Due / Credits, Borrow , and advance orders paid for up front.",
                 style = MaterialTheme.typography.bodySmall
             )
             Spacer(Modifier.height(8.dp))
