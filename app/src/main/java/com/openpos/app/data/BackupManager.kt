@@ -88,7 +88,7 @@ class BackupManager(private val repository: PosRepository) {
             } ?: throw IllegalArgumentException("Could not read backup file")
         }
 
-        repository.wipeAndRestore(
+        repository.Restore(
             categories = backup.categories,
             products = backup.products,
             sales = backup.sales,
