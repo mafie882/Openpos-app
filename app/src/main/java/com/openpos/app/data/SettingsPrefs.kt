@@ -35,7 +35,7 @@ object SettingsPrefs {
     val defaultBillFieldOrder = listOf("ADDRESS", "PHONE", "CUSTOMER", "STAFF")
 
     private val defaultBankNames = listOf(
-        "Dutch-Bangla Bank", "BRAC Bank", "Islami Bank", "Sonali Bank", "City Bank"
+        "DBBL", " PBL", "BRAC Bank", "IBBL", "Sonali Bank", "City Bank", " Bkash", "Nagad"
     )
 
     private fun prefs(context: Context) =
@@ -50,10 +50,10 @@ object SettingsPrefs {
 
     /** Persisted currency symbol, so it survives app restarts instead of resetting to "$" every time. */
     fun currencySymbol(context: Context): String =
-        prefs(context).getString(KEY_CURRENCY_SYMBOL, "$") ?: "$"
+        prefs(context).getString(KEY_CURRENCY_SYMBOL, "৳") ?: "৳"
 
     fun setCurrencySymbol(context: Context, value: String) {
-        prefs(context).edit().putString(KEY_CURRENCY_SYMBOL, value.ifBlank { "$" }).apply()
+        prefs(context).edit().putString(KEY_CURRENCY_SYMBOL, value.ifBlank { "৳" }).apply()
     }
 
     fun businessName(context: Context): String =
