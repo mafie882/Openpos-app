@@ -91,5 +91,5 @@ app/src/main/java/com/openpos/app/
 
 ## License
 
-Public domain / do whatever you want with it (equivalent to CC0 / Unlicense) —
-it's yours. Add features, rebrand it, sell support for it, whatever you need.
+Public domain / Try the app if you find any bugsoirntact us and feel free to suggest anything (equivalent to CC0 / Unlicense) —
+it's open and free for all.Share this project with friends 👍😊
