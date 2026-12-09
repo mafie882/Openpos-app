@@ -412,6 +412,9 @@ private fun buildReceiptHtml(context: android.content.Context, businessName: Str
         "LARGE" -> 17
         else -> 14
     }
+    val addressDiv = if (showBusinessAddress && businessAddress.isNotBlank()) "<div class=\"muted\">${escapeHtml(businessAddress)}</div>" else ""
+    val phoneDiv = if (showBusinessPhone && businessPhone.isNotBlank()) "<div class=\"muted\">${escapeHtml(businessPhone)}</div>" else ""
+    val addressPhoneHtml = if (addressBeforePhone) addressDiv + phoneDiv else phoneDiv + addressDiv
     val logoDataUri = SettingsPrefs.businessLogoPath(context)?.let { path ->
         try {
             val bytes = File(path).takeIf { it.exists() }?.readBytes()
@@ -476,11 +479,7 @@ private fun buildReceiptHtml(context: android.content.Context, businessName: Str
           <div class="header">
             ${if (logoDataUri != null) "<img class=\"logo\" src=\"$logoDataUri\" />" else ""}
             ${if (businessName.isNotBlank()) "<h1>${escapeHtml(businessName)}</h1>" else ""}
-            ${
-                val addressDiv = if (showBusinessAddress && businessAddress.isNotBlank()) "<div class=\"muted\">${escapeHtml(businessAddress)}</div>" else ""
-                val phoneDiv = if (showBusinessPhone && businessPhone.isNotBlank()) "<div class=\"muted\">${escapeHtml(businessPhone)}</div>" else ""
-                if (addressBeforePhone) addressDiv + phoneDiv else phoneDiv + addressDiv
-            }
+            $addressPhoneHtml
           </div>
           <div class="meta">
             <div>
