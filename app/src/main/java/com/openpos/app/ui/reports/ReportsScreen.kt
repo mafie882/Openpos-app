@@ -191,7 +191,7 @@ fun ReportsScreen() {
                         if (summary.outstandingDue > 0) {
                             HorizontalDivider(Modifier.padding(vertical = 6.dp))
                             Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Due / credit outstanding", fontWeight = FontWeight.Bold)
+                                Text("Due / credit", fontWeight = FontWeight.Bold)
                                 Text(Money.format(summary.outstandingDue), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
                             }
                         }
@@ -220,13 +220,13 @@ private fun SummaryCard(summary: ReportSummary) {
     ElevatedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             StatRow("Sales", summary.totalSales)
-            StatRow("Discounts given", -summary.totalDiscounts)
+            StatRow("Discounts", -summary.totalDiscounts)
             StatRow("Cost of goods sold", -summary.totalCostOfGoods)
             HorizontalDivider(Modifier.padding(vertical = 6.dp))
-            StatRow("Gross profit", summary.grossProfit, bold = true)
+            StatRow("Gross", summary.grossProfit, bold = true)
             StatRow("Expenses", -summary.totalExpenses)
             HorizontalDivider(Modifier.padding(vertical = 6.dp))
-            StatRow("Net profit", summary.netProfit, bold = true, highlight = true)
+            StatRow("Total", summary.netProfit, bold = true, highlight = true)
             Spacer(Modifier.height(8.dp))
             Text("${summary.saleCount} sale(s) in this period", style = MaterialTheme.typography.bodySmall)
         }
