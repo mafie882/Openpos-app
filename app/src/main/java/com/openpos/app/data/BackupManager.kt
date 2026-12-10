@@ -329,7 +329,7 @@ class BackupManager(private val repository: PosRepository) {
      */
     private suspend fun guardPinLock(context: Context): String? {
         if (!SettingsPrefs.requireStaffPin(context)) return null
-        val hasAdmin = repository.allStaff().any { it.role == "ADMIN" && it.isActive }
+        val hasAdmin = repository.allStaff().any { it.isActiveAdmin() }
         if (hasAdmin) return null
         SettingsPrefs.setRequireStaffPin(context, false)
         return "The staff PIN lock was switched off, because there's no active admin account " +

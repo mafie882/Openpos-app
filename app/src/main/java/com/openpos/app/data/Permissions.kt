@@ -14,14 +14,55 @@ object Permission {
     const val GIVE_DISCOUNTS = "GIVE_DISCOUNTS"
     const val PROCESS_REFUNDS = "PROCESS_REFUNDS"
     const val MANAGE_CREDIT_DUE = "MANAGE_CREDIT_DUE"
+    const val MANAGE_PRODUCTS = "MANAGE_PRODUCTS"
+    const val RESTOCK = "RESTOCK"
+    const val MANAGE_EXPENSES = "MANAGE_EXPENSES"
 
     val all = listOf(
         VIEW_REPORTS to "View sales reports",
-        GIVE_DISCOUNTS to "Give discounts at checkout",
+        GIVE_DISCOUNTS to "Give discounts and change the amount due at checkout",
         PROCESS_REFUNDS to "Process refunds",
-        MANAGE_CREDIT_DUE to "Manage credit, due, payables & advance orders"
+        MANAGE_CREDIT_DUE to "Manage credit, due, payables & advance orders",
+        MANAGE_PRODUCTS to "Add, edit and duplicate products, and manage categories",
+        RESTOCK to "Restock inventory",
+        MANAGE_EXPENSES to "View and record expenses"
     )
 }
+
+/** True if this account is an active admin: the only kind that can open the PIN lock's admin areas. */
+fun StaffUser.isActiveAdmin(): Boolean = role == "ADMIN" && isActive
+
+/**
+ * Why [changed] can't be saved (or, when [changed] is null, why [original]
+ * can't be deleted) while the PIN lock is on, or null if it's fine.
+ *
+ * With the lock on, only an admin PIN opens Settings, and Settings is the
+ * only place to turn the lock off. Removing the last active admin would lock
+ * the owner out for good — and the only way back would be reinstalling the
+ * app, which wipes every sale and product.
+ */
+fun lastAdminProblem(
+    requireStaffPin: Boolean,
+    allStaff: List<StaffUser>,
+    original: StaffUser,
+    changed: StaffUser?
+): String? {
+    if (!requireStaffPin || !original.isActiveAdmin()) return null
+    if (changed != null && changed.isActiveAdmin()) return null
+    val otherAdmins = allStaff.count { it.id != original.id && it.isActiveAdmin() }
+    if (otherAdmins > 0) return null
+    return if (changed == null) {
+        "${original.name} is the only active admin. With the PIN lock on, deleting this account " +
+            "would lock everyone out of Settings. Add another admin first, or turn the PIN lock off."
+    } else {
+        "${original.name} is the only active admin. With the PIN lock on, it must stay an active " +
+            "admin, or nobody could open Settings. Add another admin first, or turn the PIN lock off."
+    }
+}
+
+/** The name of another account already using [pin], or null if it's free. */
+fun pinTakenBy(allStaff: List<StaffUser>, pin: String, exceptId: Long): String? =
+    allStaff.firstOrNull { it.id != exceptId && it.pin == pin }?.name
 
 private const val SEP = ","
 

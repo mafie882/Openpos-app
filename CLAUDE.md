@@ -42,6 +42,12 @@ on it.
   `PosRepository.replaceTables`; tables linked by a foreign key must share one
   part. A new stored file (like product photos) needs adding to the zip and to
   `PHOTO_ENTRY`. New `SettingsPrefs` keys are backed up automatically.
+- The PIN lock must never be on without an active admin: only an admin PIN
+  opens Settings, the only place to turn the lock off, and the way out would
+  be a reinstall that wipes the data. `lastAdminProblem` (Permissions.kt),
+  the admin-PIN dialog that turns the lock on, `BackupManager.guardPinLock`
+  and the startup check in `NavGraph` enforce this; keep any new way of
+  changing staff or settings behind the same check.
 - Never add the `INTERNET` permission or a networking library. The only
   permissions are camera (barcode scanning) and Bluetooth (receipt printer).
 - Don't touch the signing config or `keystore/openpos-debug.keystore`. The fixed
@@ -56,6 +62,12 @@ on it.
 - Search (`util/SearchUtil.kt`): every typed word must match, and phone numbers
   compare by digits only. Quotations remember their customer via `customerId`;
   an older quotation, or a free-typed name, has no phone to search.
+- Staff permissions (`Permission` in Permissions.kt) are keys in
+  `StaffUser.permissions`, so a new one needs no migration. Check them
+  with `cartViewModel.can(...)` or the `RequiresPermission` route wrapper;
+  both follow the live lock state. A cashier with no permissions can only
+  sell. Which permission each area needs was chosen by Claude, not the
+  owner. Change it if the owner asks.
 - The default currency symbol is ৳ (`SettingsPrefs`). The owner's shop is in
   Bangladesh, and the bank quick-pick chips are local banks plus bKash/Nagad.
 - Not in the UI, so don't claim them: void sale (`isVoided` is read but nothing

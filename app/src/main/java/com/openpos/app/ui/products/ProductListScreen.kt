@@ -39,6 +39,8 @@ import android.widget.Toast
 @Composable
 fun ProductListScreen(
     cartViewModel: CartViewModel,
+    /** False for a cashier without the "manage products" permission: no add, edit or categories. */
+    canManageProducts: Boolean = true,
     onOpenCart: () -> Unit,
     onAddProduct: () -> Unit,
     onEditProduct: (Long) -> Unit,
@@ -79,8 +81,10 @@ fun ProductListScreen(
                     IconButton(onClick = onOpenSalesHistory) {
                         Icon(Icons.Default.History, contentDescription = "Sales history")
                     }
-                    IconButton(onClick = onOpenCategories) {
-                        Icon(Icons.Default.Sell, contentDescription = "Categories")
+                    if (canManageProducts) {
+                        IconButton(onClick = onOpenCategories) {
+                            Icon(Icons.Default.Sell, contentDescription = "Categories")
+                        }
                     }
                     IconButton(onClick = onOpenQuotations) {
                         Icon(Icons.Default.Description, contentDescription = "Saved quotations")
@@ -95,8 +99,10 @@ fun ProductListScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = onAddProduct) {
-                Icon(Icons.Default.Add, contentDescription = "Add product")
+            if (canManageProducts) {
+                FloatingActionButton(onClick = onAddProduct) {
+                    Icon(Icons.Default.Add, contentDescription = "Add product")
+                }
             }
         },
         bottomBar = {
@@ -147,9 +153,11 @@ fun ProductListScreen(
             if (visible.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        if (allProducts.isEmpty())
-                            "No products yet. Tap + to add your first product."
-                        else "No products match your search."
+                        when {
+                            allProducts.isNotEmpty() -> "No products match your search."
+                            canManageProducts -> "No products yet. Tap + to add your first product."
+                            else -> "No products yet. Ask an admin to add them."
+                        }
                     )
                 }
             } else {
@@ -163,7 +171,10 @@ fun ProductListScreen(
                         ProductTile(
                             product = product,
                             onClick = { cartViewModel.addProduct(product) },
-                            onLongClick = { onEditProduct(product.id) }
+                            onLongClick = {
+                                if (canManageProducts) onEditProduct(product.id)
+                                else Toast.makeText(context, "Editing products needs admin permission", Toast.LENGTH_SHORT).show()
+                            }
                         )
                     }
                 }

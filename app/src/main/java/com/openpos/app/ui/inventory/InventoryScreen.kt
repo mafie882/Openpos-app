@@ -17,7 +17,10 @@ import com.openpos.app.util.trimZeros
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun InventoryScreen() {
+fun InventoryScreen(
+    /** False for a cashier without the "restock" permission: stock is shown, but can't be changed. */
+    canRestock: Boolean = true
+) {
     val vm = appViewModel { app -> ProductViewModel(app.repository) }
     val products by vm.products.collectAsState()
     val tracked = products.filter { it.isActive && it.trackStock }
@@ -50,8 +53,10 @@ fun InventoryScreen() {
                                 )
                             },
                             trailingContent = {
-                                OutlinedButton(onClick = { restockTarget = product }) {
-                                    Text("Restock")
+                                if (canRestock) {
+                                    OutlinedButton(onClick = { restockTarget = product }) {
+                                        Text("Restock")
+                                    }
                                 }
                             }
                         )
