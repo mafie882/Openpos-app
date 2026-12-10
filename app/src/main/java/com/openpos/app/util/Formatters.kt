@@ -36,6 +36,33 @@ object DateFmt {
     }
 
     fun daysAgo(days: Int): Long = startOfDay() - days.toLong() * 24 * 60 * 60 * 1000
+
+    /**
+     * The date picker reports a chosen day as midnight UTC. This reads that
+     * calendar day (year/month/day in UTC) and returns midnight of the same
+     * day in the phone's own time zone, so "9 Dec" means 9 Dec locally.
+     */
+    fun localDayStartFromUtc(utcMillis: Long): Long {
+        val utc = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+        utc.timeInMillis = utcMillis
+        val local = java.util.Calendar.getInstance()
+        local.clear()
+        local.set(
+            utc.get(java.util.Calendar.YEAR),
+            utc.get(java.util.Calendar.MONTH),
+            utc.get(java.util.Calendar.DAY_OF_MONTH),
+            0, 0, 0
+        )
+        return local.timeInMillis
+    }
+
+    /** Last millisecond of the local day that [localDayStartFromUtc] would start. */
+    fun localDayEndFromUtc(utcMillis: Long): Long {
+        val cal = java.util.Calendar.getInstance()
+        cal.timeInMillis = localDayStartFromUtc(utcMillis)
+        cal.add(java.util.Calendar.DAY_OF_MONTH, 1)
+        return cal.timeInMillis - 1
+    }
 }
 
 fun Double.trimZeros(): String {

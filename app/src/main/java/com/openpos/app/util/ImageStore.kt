@@ -30,6 +30,28 @@ object ImageStore {
         }
     }
 
+    /**
+     * Makes an independent copy of an already-stored photo and returns the
+     * new path (null if there was no photo or it can't be read). Two
+     * products must never share one file: replacing the photo on one
+     * deletes the old file, which would blank the other's picture.
+     */
+    fun duplicate(context: Context, path: String?, dirName: String = DIR_NAME): String? {
+        if (path.isNullOrBlank()) return null
+        return try {
+            val source = File(path)
+            if (!source.exists()) {
+                null
+            } else {
+                val outFile = File(dir(context, dirName), "${UUID.randomUUID()}.jpg")
+                source.copyTo(outFile)
+                outFile.absolutePath
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     /** Best-effort delete of a previously stored photo (e.g. when replaced or the product is deleted). */
     fun delete(path: String?) {
         if (path.isNullOrBlank()) return

@@ -19,7 +19,13 @@ doesn't even request the `INTERNET` permission — look at
   mobile, other), customer name, notes
 - **Receipts** — auto-generated invoice numbers, a receipt screen you can
   share as text (to messaging apps, printers via share sheet, etc.)
-- **Sales history** — every past sale, tap through to its receipt
+- **Customer search** — on checkout and on new quotations, tap the search
+  icon to find a saved customer by name or phone number
+- **Sales history** — every past sale, tap through to its receipt; search
+  bills (and saved quotations) by invoice/quote number, customer name,
+  phone number or date, or filter by a date range
+- **Duplicate product** — on a product's edit screen, make 1 or more copies
+  of it (same price, cost, unit, category, photo) instead of retyping it
 - **Inventory** — stock-on-hand per product, low-stock tab, restock entries
   that are logged as stock movements
 - **Expenses** — categorized expense tracking with custom categories

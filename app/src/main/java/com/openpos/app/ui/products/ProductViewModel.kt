@@ -53,6 +53,19 @@ class ProductViewModel(private val repository: PosRepository) : ViewModel() {
         viewModelScope.launch { repository.deleteProduct(product) }
     }
 
+    /** Makes [copies] copies of [source]; [onDone] receives the new products' ids. */
+    fun duplicateProduct(
+        source: Product,
+        copies: Int,
+        copyStock: Boolean,
+        copyImage: (String?) -> String?,
+        onDone: (List<Long>) -> Unit
+    ) {
+        viewModelScope.launch {
+            onDone(repository.duplicateProduct(source, copies, copyStock, copyImage))
+        }
+    }
+
     fun restock(product: Product, qty: Double, note: String?) {
         viewModelScope.launch { repository.restock(product, qty, note) }
     }

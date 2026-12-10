@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.openpos.app.data.ChargeLine
 import com.openpos.app.data.ChargeType
 import com.openpos.app.ui.common.appViewModel
+import com.openpos.app.ui.customers.CustomerNameField
 import com.openpos.app.ui.customers.CustomerViewModel
 import com.openpos.app.util.Money
 import com.openpos.app.util.trimZeros
@@ -247,6 +248,18 @@ fun CartScreen(
             }
         } else {
             LazyColumn(Modifier.padding(padding)) {
+                if (quotationMode) {
+                    item {
+                        CustomerNameField(
+                            cartViewModel = cartViewModel,
+                            label = "Quotation for (optional)",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                        HorizontalDivider()
+                    }
+                }
                 items(lines.size) { index ->
                     val line = lines[index]
                     ListItem(

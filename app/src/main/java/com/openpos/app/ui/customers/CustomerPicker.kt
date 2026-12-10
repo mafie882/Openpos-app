@@ -1,0 +1,155 @@
+package com.openpos.app.ui.customers
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.openpos.app.data.entity.Customer
+import com.openpos.app.ui.cart.CartViewModel
+import com.openpos.app.ui.common.appViewModel
+import com.openpos.app.util.SearchUtil
+
+/**
+ * Lists saved customers with a search box — type part of a name or phone
+ * number to narrow the list, tap one to pick it.
+ */
+@Composable
+fun CustomerPickerDialog(
+    customers: List<Customer>,
+    onPick: (Customer) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val matches = remember(customers, query) {
+        customers.filter { SearchUtil.matchesCustomer(it, query) }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Pick a customer") },
+        text = {
+            Column {
+                if (customers.isNotEmpty()) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        placeholder = { Text("Search name or phone") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (query.isNotEmpty()) {
+                                IconButton(onClick = { query = "" }) {
+                                    Icon(Icons.Default.Clear, contentDescription = "Clear search")
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+                when {
+                    customers.isEmpty() ->
+                        Text("No saved customers yet. Add one from the Customers screen, or just type a name.")
+                    matches.isEmpty() ->
+                        Text("No customers match \"${query.trim()}\".")
+                    else ->
+                        LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                            items(matches, key = { it.id }) { c ->
+                                ListItem(
+                                    headlineContent = { Text(c.name) },
+                                    supportingContent = if (!c.phone.isNullOrBlank()) {
+                                        { Text(c.phone) }
+                                    } else {
+                                        null
+                                    },
+                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                    modifier = Modifier.clickable { onPick(c) }
+                                )
+                            }
+                        }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        }
+    )
+}
+
+/**
+ * The "Customer" box used on the checkout and quotation screens: type a
+ * name freely, or tap the search icon to find a saved customer by name or
+ * phone number. Picking one links the sale/quote to that customer.
+ */
+@Composable
+fun CustomerNameField(
+    cartViewModel: CartViewModel,
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    val customerVm = appViewModel { app -> CustomerViewModel(app.repository) }
+    val savedCustomers by customerVm.customers.collectAsState()
+    var showPicker by remember { mutableStateOf(false) }
+
+    if (showPicker) {
+        CustomerPickerDialog(
+            customers = savedCustomers,
+            onPick = { c ->
+                cartViewModel.customerName = c.name
+                cartViewModel.customerId = c.id
+                showPicker = false
+            },
+            onDismiss = { showPicker = false }
+        )
+    }
+
+    val linkedPhone = cartViewModel.customerId?.let { id ->
+        savedCustomers.firstOrNull { it.id == id }?.phone
+    }
+
+    OutlinedTextField(
+        value = cartViewModel.customerName,
+        onValueChange = {
+            cartViewModel.customerName = it
+            cartViewModel.customerId = null // a free-typed name no longer matches a saved customer
+        },
+        label = { Text(label) },
+        singleLine = true,
+        supportingText = if (!linkedPhone.isNullOrBlank()) {
+            { Text("Saved customer · $linkedPhone") }
+        } else {
+            null
+        },
+        trailingIcon = {
+            IconButton(onClick = { showPicker = true }) {
+                Icon(Icons.Default.Search, contentDescription = "Search saved customers")
+            }
+        },
+        modifier = modifier
+    )
+}
