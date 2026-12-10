@@ -97,11 +97,22 @@ And on the **Expenses** tab:
 
 ### Staff & permissions
 
-- Optional PIN lock (off by default). Staff accounts have a name, a PIN of 4+
-  digits, an active switch and a role: **Admin** or **Cashier**
-- With the lock on, Settings needs an admin PIN, and an admin can grant each
-  cashier extra abilities: view reports, give discounts, process refunds, and
-  manage credit / payables / advance orders
+- Optional PIN lock (off by default). Staff accounts have a name, their own
+  PIN of 4+ digits (two accounts can't share one), an active switch and a
+  role: **Admin** or **Cashier**
+- With the lock on, an admin can do everything. A cashier can sell (cart,
+  checkout, held orders, quotations), pick or add customers, look up past
+  bills and see stock levels. The admin areas of Settings (business details,
+  bill layout, staff, backup) need an admin PIN
+- An admin can grant each cashier extra permissions: view reports; give
+  discounts and change the amount due at checkout; process refunds; manage
+  credit / payables / advance orders; add, edit and duplicate products and
+  manage categories; restock inventory; view and record expenses. A change
+  applies straight away, even to a cashier who is logged in
+- **Lockout protection** — turning the lock on asks for an admin PIN, and
+  while it's on the last active admin can't be deleted, switched off or made
+  a cashier. If the lock is ever found on with no active admin (after a
+  restore, or set up by an older version), it switches itself off
 - **Lock now / switch user** from Settings
 
 ### Settings & customization

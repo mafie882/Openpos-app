@@ -1,6 +1,7 @@
 package com.openpos.app.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.openpos.app.ui.theme.AccentPreset
 import com.openpos.app.ui.theme.ThemeMode
 
@@ -46,6 +47,19 @@ object SettingsPrefs {
 
     fun setRequireStaffPin(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean(KEY_REQUIRE_STAFF_PIN, value).apply()
+    }
+
+    /**
+     * Calls [listener] on the main thread whenever any setting changes,
+     * including a restore. SharedPreferences only holds listeners weakly, so
+     * the caller must keep its own reference until [unregisterChangeListener].
+     */
+    fun registerChangeListener(context: Context, listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        prefs(context).registerOnSharedPreferenceChangeListener(listener)
+    }
+
+    fun unregisterChangeListener(context: Context, listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        prefs(context).unregisterOnSharedPreferenceChangeListener(listener)
     }
 
     /** Persisted currency symbol, so it survives app restarts instead of resetting to "$" every time. */

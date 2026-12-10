@@ -28,8 +28,9 @@ fun CheckoutScreen(
 ) {
     val context = LocalContext.current
     val commonBanks = remember { SettingsPrefs.bankNames(context) }
-    val requireStaffPin = remember { SettingsPrefs.requireStaffPin(context) }
-    val canGiveDiscounts = cartViewModel.hasPermission(requireStaffPin, com.openpos.app.data.Permission.GIVE_DISCOUNTS)
+    // Typing a lower amount due is a discount too, so it needs the same permission.
+    // Round to 5 / 10 stays open to everyone: it's a small, recorded round-off.
+    val canGiveDiscounts = cartViewModel.can(com.openpos.app.data.Permission.GIVE_DISCOUNTS)
     var discountText by remember { mutableStateOf(if (cartViewModel.orderDiscount == 0.0) "" else cartViewModel.orderDiscount.toString()) }
     var amountPaidText by remember { mutableStateOf("") }
     var selectedMethod by remember { mutableStateOf(paymentMethods.first()) }
@@ -99,8 +100,14 @@ fun CheckoutScreen(
             Spacer(Modifier.height(6.dp))
             OutlinedTextField(
                 value = amountDueText,
-                onValueChange = { applyAmountDue(it) },
-                label = { Text("Computed: ${Money.format(rawTotal)}") },
+                onValueChange = { if (canGiveDiscounts) applyAmountDue(it) },
+                enabled = canGiveDiscounts,
+                label = {
+                    Text(
+                        if (canGiveDiscounts) "Computed: ${Money.format(rawTotal)}"
+                        else "Computed: ${Money.format(rawTotal)} (typing a new amount needs admin permission)"
+                    )
+                },
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.fillMaxWidth()
             )

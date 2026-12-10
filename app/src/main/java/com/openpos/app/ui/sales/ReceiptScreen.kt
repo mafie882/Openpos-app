@@ -146,8 +146,7 @@ fun ReceiptScreen(saleId: Long, cartViewModel: com.openpos.app.ui.cart.CartViewM
                     IconButton(onClick = { showPrintMethodDialog = true }) {
                         Icon(Icons.Default.Print, contentDescription = "Print receipt")
                     }
-                    val requireStaffPin = remember { SettingsPrefs.requireStaffPin(context) }
-                    val canProcessRefunds = cartViewModel?.hasPermission(requireStaffPin, com.openpos.app.data.Permission.PROCESS_REFUNDS) ?: true
+                    val canProcessRefunds = cartViewModel?.can(com.openpos.app.data.Permission.PROCESS_REFUNDS) ?: true
                     val canRefund = canProcessRefunds && (sale?.let { it.refundedAmount < it.total } ?: false)
                     if (canRefund) {
                         IconButton(onClick = { showRefundDialog = true }) {

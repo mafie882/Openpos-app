@@ -17,13 +17,16 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.openpos.app.data.permissionSet
+import com.openpos.app.data.Permission
+import com.openpos.app.data.isActiveAdmin
 import com.openpos.app.ui.cart.CartScreen
 import com.openpos.app.ui.cart.CartViewModel
 import com.openpos.app.ui.cart.CheckoutScreen
 import com.openpos.app.ui.cart.HeldOrdersScreen
 import com.openpos.app.ui.categories.CategoryScreen
+import com.openpos.app.ui.common.RequiresPermission
 import com.openpos.app.ui.common.openPosApp
+import com.openpos.app.ui.common.rememberRequireStaffPin
 import com.openpos.app.ui.customers.CustomerDetailScreen
 import com.openpos.app.ui.customers.CustomerListScreen
 import com.openpos.app.ui.expenses.ExpenseEditScreen
@@ -56,14 +59,28 @@ fun OpenPosNavGraph() {
     val app = openPosApp()
     val context = LocalContext.current
     val cartViewModel: CartViewModel = viewModel(factory = com.openpos.app.ui.common.SimpleViewModelFactory {
-        CartViewModel(app.repository)
+        CartViewModel(app.repository).also { it.requireStaffPin = SettingsPrefs.requireStaffPin(context) }
     })
 
-    val requirePin = remember { SettingsPrefs.requireStaffPin(context) }
+    // Live, so switching the lock on/off (or a restore doing it) applies at
+    // once — and "Lock now" works in the same session the lock was turned on.
+    val requirePin = rememberRequireStaffPin()
+    SideEffect { cartViewModel.requireStaffPin = requirePin }
+    LaunchedEffect(Unit) {
+        app.repository.observeStaff().collect { cartViewModel.syncLoggedInStaff(it) }
+    }
+    LaunchedEffect(requirePin) {
+        // The lock with no active admin is a trap: Settings, the only place to
+        // turn it off, would never open again. Settings and the staff screen
+        // no longer allow it, but an older version did — so undo it here,
+        // the same way a restore does (BackupManager.guardPinLock).
+        if (requirePin && app.repository.allStaff().none { it.isActiveAdmin() }) {
+            SettingsPrefs.setRequireStaffPin(context, false)
+        }
+    }
+
     if (requirePin && cartViewModel.loggedInStaffId == null) {
-        PinLockScreen(onUnlocked = { staff ->
-            cartViewModel.logInStaff(staff.id, staff.name, staff.role, staff.permissionSet())
-        })
+        PinLockScreen(onUnlocked = { staff -> cartViewModel.logInStaff(staff) })
         return
     }
 
@@ -103,6 +120,7 @@ fun OpenPosNavGraph() {
             composable(Screen.Products.route) {
                 ProductListScreen(
                     cartViewModel = cartViewModel,
+                    canManageProducts = cartViewModel.can(Permission.MANAGE_PRODUCTS),
                     onOpenCart = { navController.navigate(Screen.Cart.route) },
                     onAddProduct = { navController.navigate(Screen.ProductEdit.create(0)) },
                     onEditProduct = { id -> navController.navigate(Screen.ProductEdit.create(id)) },
@@ -113,19 +131,23 @@ fun OpenPosNavGraph() {
             }
             composable(Screen.ProductEdit.route) { backStackEntry ->
                 val productId = backStackEntry.arguments?.getString("productId")?.toLongOrNull() ?: 0L
-                ProductEditScreen(
-                    productId = productId,
-                    onDone = { navController.popBackStack() },
-                    onOpenProduct = { id ->
-                        // After a single copy: replace this screen with the copy's, so Back still returns to the product list.
-                        navController.navigate(Screen.ProductEdit.create(id)) {
-                            popUpTo(Screen.ProductEdit.route) { inclusive = true }
+                RequiresPermission(cartViewModel, Permission.MANAGE_PRODUCTS) {
+                    ProductEditScreen(
+                        productId = productId,
+                        onDone = { navController.popBackStack() },
+                        onOpenProduct = { id ->
+                            // After a single copy: replace this screen with the copy's, so Back still returns to the product list.
+                            navController.navigate(Screen.ProductEdit.create(id)) {
+                                popUpTo(Screen.ProductEdit.route) { inclusive = true }
+                            }
                         }
-                    }
-                )
+                    )
+                }
             }
             composable(Screen.Categories.route) {
-                CategoryScreen(onBack = { navController.popBackStack() })
+                RequiresPermission(cartViewModel, Permission.MANAGE_PRODUCTS) {
+                    CategoryScreen(onBack = { navController.popBackStack() })
+                }
             }
             composable(Screen.Cart.route) {
                 CartScreen(
@@ -163,20 +185,24 @@ fun OpenPosNavGraph() {
                 SalesHistoryScreen(onOpenReceipt = { id -> navController.navigate(Screen.Receipt.create(id)) })
             }
             composable(Screen.Inventory.route) {
-                InventoryScreen()
+                InventoryScreen(canRestock = cartViewModel.can(Permission.RESTOCK))
             }
             composable(Screen.Expenses.route) {
-                ExpenseListScreen(
-                    onAdd = { navController.navigate(Screen.ExpenseEdit.create(0)) },
-                    onEdit = { id -> navController.navigate(Screen.ExpenseEdit.create(id)) }
-                )
+                RequiresPermission(cartViewModel, Permission.MANAGE_EXPENSES) {
+                    ExpenseListScreen(
+                        onAdd = { navController.navigate(Screen.ExpenseEdit.create(0)) },
+                        onEdit = { id -> navController.navigate(Screen.ExpenseEdit.create(id)) }
+                    )
+                }
             }
             composable(Screen.ExpenseEdit.route) { backStackEntry ->
                 val id = backStackEntry.arguments?.getString("expenseId")?.toLongOrNull() ?: 0L
-                ExpenseEditScreen(expenseId = id, onDone = { navController.popBackStack() })
+                RequiresPermission(cartViewModel, Permission.MANAGE_EXPENSES) {
+                    ExpenseEditScreen(expenseId = id, onDone = { navController.popBackStack() })
+                }
             }
             composable(Screen.Reports.route) {
-                com.openpos.app.ui.common.RequiresPermission(cartViewModel, com.openpos.app.data.Permission.VIEW_REPORTS) {
+                RequiresPermission(cartViewModel, Permission.VIEW_REPORTS) {
                     ReportsScreen()
                 }
             }
@@ -200,7 +226,7 @@ fun OpenPosNavGraph() {
                 )
             }
             composable(Screen.CreditSales.route) {
-                com.openpos.app.ui.common.RequiresPermission(cartViewModel, com.openpos.app.data.Permission.MANAGE_CREDIT_DUE) {
+                RequiresPermission(cartViewModel, Permission.MANAGE_CREDIT_DUE) {
                     CreditSalesScreen(
                         onBack = { navController.popBackStack() },
                         onOpenReceipt = { id -> navController.navigate(Screen.Receipt.create(id)) }
@@ -208,7 +234,11 @@ fun OpenPosNavGraph() {
                 }
             }
             composable(Screen.Staff.route) {
-                StaffListScreen(onBack = { navController.popBackStack() })
+                StaffListScreen(
+                    requireStaffPin = requirePin,
+                    loggedInStaffId = cartViewModel.loggedInStaffId,
+                    onBack = { navController.popBackStack() }
+                )
             }
             composable(Screen.Customers.route) {
                 CustomerListScreen(

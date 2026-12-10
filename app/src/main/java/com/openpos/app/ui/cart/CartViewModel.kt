@@ -13,6 +13,8 @@ import com.openpos.app.data.HeldOrderCodec
 import com.openpos.app.data.ResolvedCharge
 import com.openpos.app.data.entity.HeldOrder
 import com.openpos.app.data.entity.Product
+import com.openpos.app.data.entity.StaffUser
+import com.openpos.app.data.permissionSet
 import com.openpos.app.data.repository.PosRepository
 import kotlinx.coroutines.launch
 
@@ -89,12 +91,23 @@ class CartViewModel(private val repository: PosRepository) : ViewModel() {
     var loggedInStaffName by mutableStateOf<String?>(null)
     var loggedInStaffRole by mutableStateOf<String?>(null)
     var loggedInStaffPermissions by mutableStateOf<Set<String>>(emptySet())
+    // createdAt, alongside the id, tells this account apart from a different
+    // person who got the same id from a restored backup.
+    private var loggedInStaffCreatedAt: Long? = null
 
-    fun logInStaff(id: Long, name: String, role: String, permissions: Set<String> = emptySet()) {
-        loggedInStaffId = id
-        loggedInStaffName = name
-        loggedInStaffRole = role
-        loggedInStaffPermissions = permissions
+    /**
+     * Whether the PIN lock is on right now. Kept up to date by the nav graph,
+     * which watches the setting, so turning the lock on or off (or a restore
+     * changing it) takes effect straight away rather than at the next start.
+     */
+    var requireStaffPin by mutableStateOf(false)
+
+    fun logInStaff(staff: StaffUser) {
+        loggedInStaffId = staff.id
+        loggedInStaffName = staff.name
+        loggedInStaffRole = staff.role
+        loggedInStaffPermissions = staff.permissionSet()
+        loggedInStaffCreatedAt = staff.createdAt
     }
 
     fun logOutStaff() {
@@ -102,7 +115,28 @@ class CartViewModel(private val repository: PosRepository) : ViewModel() {
         loggedInStaffName = null
         loggedInStaffRole = null
         loggedInStaffPermissions = emptySet()
+        loggedInStaffCreatedAt = null
     }
+
+    /**
+     * Keeps the logged-in account in step with the staff table: an admin's
+     * change to its role or permissions applies at once, and an account that
+     * was deleted, switched off, or replaced by a restore is logged out.
+     */
+    fun syncLoggedInStaff(allStaff: List<StaffUser>) {
+        val id = loggedInStaffId ?: return
+        val me = allStaff.firstOrNull { it.id == id && it.createdAt == loggedInStaffCreatedAt }
+        if (me == null || !me.isActive) {
+            logOutStaff()
+        } else if (me.name != loggedInStaffName || me.role != loggedInStaffRole ||
+            me.permissionSet() != loggedInStaffPermissions
+        ) {
+            logInStaff(me)
+        }
+    }
+
+    /** [hasPermission] for the PIN lock's current state. */
+    fun can(key: String): Boolean = hasPermission(requireStaffPin, key)
 
     /**
      * True if there's no reason to restrict [key] right now: no staff PIN

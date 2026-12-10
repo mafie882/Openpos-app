@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import com.openpos.app.data.BackupManager
 import com.openpos.app.data.BackupManager.BackupPart
 import com.openpos.app.data.SettingsPrefs
+import com.openpos.app.data.isActiveAdmin
 import com.openpos.app.ui.cart.CartViewModel
 import com.openpos.app.ui.common.LocalProductImage
 import com.openpos.app.ui.common.appViewModel
@@ -70,7 +71,10 @@ fun SettingsScreen(
     var businessPhone by remember(settingsVersion) { mutableStateOf(SettingsPrefs.businessPhone(context)) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var statusIsError by remember { mutableStateOf(false) }
-    var requireStaffPin by remember(settingsVersion) { mutableStateOf(SettingsPrefs.requireStaffPin(context)) }
+    // Live: follows the setting even when a restore changes it.
+    val requireStaffPin = cartViewModel.requireStaffPin
+    val staffList by staffVm.staff.collectAsState()
+    var showEnableLockDialog by remember { mutableStateOf(false) }
     var bankNames by remember(settingsVersion) { mutableStateOf(SettingsPrefs.bankNames(context)) }
     var paperWidthMm by remember(settingsVersion) { mutableStateOf(SettingsPrefs.paperWidthMm(context)) }
     var newBankText by remember { mutableStateOf("") }
@@ -134,7 +138,7 @@ fun SettingsScreen(
                 TextButton(onClick = {
                     scope.launch {
                         val staff = staffVm.byPin(pin)
-                        if (staff != null && staff.role == "ADMIN") {
+                        if (staff != null && staff.isActiveAdmin()) {
                             adminUnlockedThisVisit = true
                             showAdminPinDialog = false
                         } else {
@@ -145,6 +149,72 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showAdminPinDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showEnableLockDialog) {
+        // Turning the lock on needs an admin PIN: it proves an active admin
+        // exists and that someone here knows its PIN — otherwise the lock could
+        // shut everyone out of Settings, the only place to turn it off again.
+        val hasAdmin = staffList.any { it.isActiveAdmin() }
+        var pin by remember { mutableStateOf("") }
+        var error by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { showEnableLockDialog = false },
+            title = { Text(if (hasAdmin) "Turn on the PIN lock" else "Add an admin first") },
+            text = {
+                Column {
+                    if (!hasAdmin) {
+                        Text(
+                            "The PIN lock needs at least one active admin account, or nobody could " +
+                                "open Settings to turn it off again. Tap \"Manage staff\", add an " +
+                                "account for yourself and choose Admin."
+                        )
+                    } else {
+                        Text(
+                            "Enter an admin PIN. You'll stay logged in as that admin; after that, " +
+                                "everyone needs their own PIN to use the app."
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = pin,
+                            onValueChange = { pin = it.filter { c -> c.isDigit() }.take(8); error = null },
+                            label = { Text("Admin PIN") },
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        error?.let {
+                            Spacer(Modifier.height(6.dp))
+                            Text(it, color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (!hasAdmin) {
+                    TextButton(onClick = { showEnableLockDialog = false; onOpenStaff() }) { Text("Manage staff") }
+                } else {
+                    TextButton(
+                        enabled = pin.length >= 4,
+                        onClick = {
+                            scope.launch {
+                                val staff = staffVm.byPin(pin)
+                                if (staff != null && staff.isActiveAdmin()) {
+                                    // Log in first, so the lock screen doesn't flash up.
+                                    cartViewModel.logInStaff(staff)
+                                    SettingsPrefs.setRequireStaffPin(context, true)
+                                    showEnableLockDialog = false
+                                } else {
+                                    error = "Incorrect PIN, or that PIN isn't an active admin account."
+                                }
+                            }
+                        }
+                    ) { Text("Turn on") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEnableLockDialog = false }) { Text("Cancel") }
             }
         )
     }
@@ -592,18 +662,19 @@ fun SettingsScreen(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "Optional, off by default. A local PIN only — there is no " +
-                        "internet login involved. Admins get full access to these " +
-                        "settings; cashiers only get the Sell screen until an admin " +
-                        "unlocks this page for them.",
+                        "internet login involved. Admins can do everything. Cashiers " +
+                        "can sell; anything more (reports, discounts, refunds, products, " +
+                        "stock, expenses, credit) is a permission an admin switches on " +
+                        "per cashier in Manage staff.",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Switch(
                         checked = requireStaffPin,
-                        onCheckedChange = {
-                            requireStaffPin = it
-                            SettingsPrefs.setRequireStaffPin(context, it)
+                        onCheckedChange = { on ->
+                            if (on) showEnableLockDialog = true
+                            else SettingsPrefs.setRequireStaffPin(context, false)
                         }
                     )
                     Spacer(Modifier.width(8.dp))
