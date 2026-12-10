@@ -8,55 +8,156 @@ a monthly subscription and an account login.
 Every feature in this app is unlocked from the moment you install it, and
 all your data stays on your device, in a local database, forever. The app
 doesn't even request the `INTERNET` permission — look at
-`app/src/main/AndroidManifest.xml` and you'll see it isn't there.
+`app/src/main/AndroidManifest.xml` and you'll see it isn't there. The only
+permissions it asks for are the camera (to scan barcodes) and Bluetooth (to
+reach a receipt printer you paired yourself).
 
 ## Features
 
-- **Sell screen** — tap-to-add product grid, category filter chips, search
-  by name/SKU/barcode, running cart total
-- **Cart & checkout** — per-line quantity and discount, order-level
-  discount, tax, multiple payment methods (cash with change-due, card,
-  mobile, other), customer name, notes
-- **Receipts** — auto-generated invoice numbers, a receipt screen you can
-  share as text (to messaging apps, printers via share sheet, etc.)
-- **Customer search** — on checkout and on new quotations, tap the search
-  icon to find a saved customer by name or phone number
-- **Sales history** — every past sale, tap through to its receipt; search
-  bills (and saved quotations) by invoice/quote number, customer name,
-  phone number or date, or filter by a date range
-- **Duplicate product** — on a product's edit screen, make 1 or more copies
-  of it (same price, cost, unit, category, photo) instead of retyping it
-- **Inventory** — stock-on-hand per product, low-stock tab, restock entries
-  that are logged as stock movements
+### Selling
+
+- **Sell screen** — product grid with photo, price per unit and stock;
+  category filter chips; search by name / SKU / barcode; scan a barcode with
+  the camera to add the item; tap a product to add it, long-press to edit it
+- **Cart** — change quantity with +/– or by typing; a description per item
+  that prints on the bill; an internal "sourced from another shop" note that
+  never prints; extra charges (labour, delivery, VAT, …) as a fixed amount or
+  a % of the subtotal
+- **Hold orders** — park a cart with a label and customer, then resume it
+  later or delete it
+- **Checkout** — order-level discount, an editable amount due with
+  *Round to 5 / Round to 10 / Exact* (the round-off is recorded), customer,
+  payment by cash (with change due), card, bank transfer (with quick-pick
+  bank chips), mobile payment or other, and *Paid in full* or *Due / credit*.
+  Invoice numbers are generated automatically
+- **Stock** — a sale deducts stock for products that track it; a refund puts
+  it back
+
+### Quotations
+
+- Start one from the quote icon on the Sell screen, save it for a customer,
+  share it as text, load it into the cart to turn it into a real sale, or
+  delete it. Quotations never touch stock, payments or reports
+
+### Bills & receipts
+
+- View the receipt in the app, share it as text, print it on A4 / any printer,
+  or print it on a Bluetooth thermal printer (58 mm or 80 mm, ESC/POS)
+- Optional amount in words, staff name, customer name and item notes
+- **Refunds** — partial refunds by item, with an optional reason
+- **Sales history** (history icon on the Sell screen) — every past sale, tap
+  through to its receipt. Search bills by invoice number, customer name, phone
+  number or date, or filter by a date range. Saved quotations can be searched
+  the same way
+
+### Customers
+
+- A customer list with search by name, phone or email; add and edit with name,
+  phone, email and note; a customer page with their sales and total spent
+- A search picker on checkout and on new quotations to find a saved customer
+  by name or phone number
+
+### Products & inventory
+
+- **Products** — name, SKU, barcode (typed or scanned), sell and cost price,
+  tax %, photo from the gallery, category, a unit (pcs, kg, g, l, … or your
+  own), and optional stock tracking with a low-stock alert level
+- **Duplicate product** — on a product's edit screen, make 1 to 50 copies
+  (same price, cost, tax, unit, category and photo) instead of retyping them.
+  SKU and barcode are left empty on the copies, and stock starts at 0 unless
+  you switch on "also copy the stock quantity"
+- **Categories** — create and delete product categories (tag icon on the
+  Sell screen)
+- **Inventory** — stock-on-hand per product, an *All stock* and a *Low stock*
+  tab, and restock entries with a note that are logged as stock movements
+
+### Money
+
+The first three live on one screen, under
+**Settings → Credit, payables & advance orders**:
+
+- **They owe us** — credit / due sales, with partial payments recorded
+- **We owe others** — payables to a supplier, landlord or another shop, with
+  partial payments
+- **Advance orders** — take a deposit for stock that isn't in yet, share a
+  receipt for it, and mark it fulfilled
+
+And on the **Expenses** tab:
+
 - **Expenses** — categorized expense tracking with custom categories
-- **Reports** — sales vs. expenses bar chart over 7/30/90 days, gross &
-  net profit (accounting for cost of goods sold), top-selling products
-- **Categories** — create/delete product categories
-- **Backup & restore** — export your entire database to a single JSON
-  file you choose where to save, and import it back (e.g. to move to a
-  new phone). This is the only "sync" the app has — it's a file you move
-  yourself, never a server.
-- **Currency symbol** — change the `$` to whatever you need in Settings
+
+### Reports
+
+- Today / 7 / 30 / 90 / 365 days, or a custom number of days (1–365)
+- Sales vs. expenses bar chart; sales, discounts, cost of goods, gross and net
+  profit; money received by payment method; advance payments received; amounts
+  still due; top 5 products
+- **Export** the period's sales as an Excel or Word file, optionally wrapped
+  in a password-protected zip
+
+### Staff & permissions
+
+- Optional PIN lock (off by default). Staff accounts have a name, a PIN of 4+
+  digits, an active switch and a role: **Admin** or **Cashier**
+- With the lock on, Settings needs an admin PIN, and an admin can grant each
+  cashier extra abilities: view reports, give discounts, process refunds, and
+  manage credit / payables / advance orders
+- **Lock now / switch user** from Settings
+
+### Settings & customization
+
+- **Currency symbol** — defaults to ৳; change it to whatever you need
+- **Business details** — name, address and phone
+- **Bank names** — an editable list of the quick-pick chips shown at checkout
+- **Appearance** — light, dark or follow-the-system theme, and 7 accent colors
+  (including one taken from your wallpaper)
+- **Printer** — thermal paper width, 58 mm or 80 mm
+- **Bill layout** — logo, a custom footer message, show or hide each field
+  (staff name, customer name, address, phone, item notes, amount in words),
+  small / medium / large text, and a reorderable header
+- **Backup & restore** — export your database to a single JSON file you
+  choose where to save (you can pick which parts to include), and import it
+  back, e.g. to move to a new phone. Importing replaces everything currently
+  in the app. This is the only "sync" the app has — it's a file you move
+  yourself, never a server
 
 ## What's not included (yet)
 
-This is a solid first version, not a byte-for-byte clone of every Nexchar
-feature. Things like multi-store support, barcode-scanner camera input
-(you can still type a barcode into search/SKU fields), staff-role
-permissions, and printer-specific receipt formatting aren't built yet.
+This is not a byte-for-byte clone of every Nexchar feature. These aren't
+built:
+
+- Multi-store support
+- Cloud sync, online ordering, or email / SMS (on purpose — the app has no
+  internet access)
+- A "void sale" button (refunds are supported)
+- Per-line discounts in the cart (discounts are at order level)
+- A screen to correct a stock count directly (change stock by restocking or by
+  editing the product)
+
 The architecture (Room database + repository pattern) is set up so any of
 these can be added later without a rewrite.
 
 ## Tech stack
 
 - Kotlin, Jetpack Compose (Material 3), Navigation Compose
-- Room (local SQLite database) — the *only* place data lives
+- Room (local SQLite database) — the *only* place data lives. Schema changes
+  ship as real migrations so existing shop data is kept on update
 - Gson, used only to read/write your own local backup JSON file
+- zxing-android-embedded for the barcode scanner — a self-contained camera
+  screen, no Google Play Services or network call involved
+- zip4j for password-protected report exports
 - MVVM: `data/` (entities, DAOs, repository) → `ui/<feature>/` (ViewModel + Composable screens)
 
 No networking library is included anywhere in this project, on purpose.
 
 ## How to build it
+
+**Just want the app?** Every push builds a debug APK on GitHub Actions and
+commits it to `dist/OpenPOS-debug.apk`. Every build is signed with the same
+checked-in debug key, so a new APK installs over the old one without losing
+your data.
+
+**To build it yourself:**
 
 1. Install [Android Studio](https://developer.android.com/studio) (free).
 2. Open this folder (`OpenPOS/`) as a project — **File → Open**.
@@ -75,22 +176,32 @@ No networking library is included anywhere in this project, on purpose.
 ```
 app/src/main/java/com/openpos/app/
   data/
-    entity/        Room entities (Product, Sale, Expense, ...)
-    dao/            Room DAOs
-    AppDatabase.kt
-    repository/     PosRepository — the single source of truth
-    BackupManager.kt  JSON export/import
+    entity/          Room entities (Product, Sale, Customer, Quotation, ...)
+    dao/             Room DAOs
+    AppDatabase.kt   Database + migrations
+    repository/      PosRepository — the single source of truth
+    BackupManager.kt JSON export/import
+    SettingsPrefs.kt Local preferences (currency, bill layout, theme, ...)
+    Permissions.kt   Cashier permissions
+    HeldOrderCodec.kt, ChargeCodec.kt   Small JSON codecs for held orders,
+                                        quotations and extra charges
   ui/
-    products/       Sell screen + product editor
+    products/        Sell screen + product editor (incl. duplicate)
     categories/      Category manager
-    cart/            Cart + checkout + the shared CartViewModel
-    sales/           Sales history + receipt
+    cart/            Cart + checkout + held orders + the shared CartViewModel
+    sales/           Sales history + receipt + refunds + the Money screen
+    customers/       Customer list/detail + the customer search picker
+    quotations/      Saved quotations
     inventory/       Stock view + restock
     expenses/        Expense list + editor
-    reports/         Charts + profit/loss
-    settings/        Currency + backup/restore
+    reports/         Charts, profit/loss and export
+    staff/           PIN lock + staff accounts
+    settings/        Business details, bill layout, theme, backup/restore
     navigation/      Bottom nav + NavHost wiring
+    common/          Shared pieces (search bar, permission gate, images)
     theme/           Material 3 theme
+  util/              Printing (ESC/POS, Bluetooth, A4), barcode scanner,
+                     report export, search, formatters
   MainActivity.kt
   OpenPosApp.kt      Tiny manual DI container (repository + backup manager)
 ```
