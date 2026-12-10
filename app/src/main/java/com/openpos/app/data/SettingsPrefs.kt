@@ -31,6 +31,7 @@ object SettingsPrefs {
     private const val KEY_SHOW_BUSINESS_PHONE = "show_business_phone_on_bill"
     private const val KEY_BILL_FONT_SIZE = "bill_font_size"
     private const val KEY_BILL_FIELD_ORDER = "bill_field_order"
+    private const val KEY_RECOVERY_CODE_HASH = "recovery_code_hash"
 
     /** The default order of the reorderable header fields on a bill. */
     val defaultBillFieldOrder = listOf("ADDRESS", "PHONE", "CUSTOMER", "STAFF")
@@ -47,6 +48,16 @@ object SettingsPrefs {
 
     fun setRequireStaffPin(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean(KEY_REQUIRE_STAFF_PIN, value).apply()
+    }
+
+    /** "salt:hash" of the admin-PIN recovery code (see RecoveryCode), or null if none was made. */
+    fun recoveryCodeHash(context: Context): String? =
+        prefs(context).getString(KEY_RECOVERY_CODE_HASH, null)?.takeIf { it.isNotBlank() }
+
+    fun setRecoveryCodeHash(context: Context, value: String?) {
+        prefs(context).edit().apply {
+            if (value == null) remove(KEY_RECOVERY_CODE_HASH) else putString(KEY_RECOVERY_CODE_HASH, value)
+        }.apply()
     }
 
     /**

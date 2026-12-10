@@ -30,12 +30,14 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import com.openpos.app.data.BackupManager
 import com.openpos.app.data.BackupManager.BackupPart
+import com.openpos.app.data.RecoveryCode
 import com.openpos.app.data.SettingsPrefs
 import com.openpos.app.data.isActiveAdmin
 import com.openpos.app.ui.cart.CartViewModel
 import com.openpos.app.ui.common.LocalProductImage
 import com.openpos.app.ui.common.appViewModel
 import com.openpos.app.ui.common.openPosApp
+import com.openpos.app.ui.staff.NewRecoveryCodeDialog
 import com.openpos.app.ui.staff.StaffViewModel
 import com.openpos.app.ui.theme.AccentPreset
 import com.openpos.app.ui.theme.ThemeMode
@@ -75,6 +77,10 @@ fun SettingsScreen(
     val requireStaffPin = cartViewModel.requireStaffPin
     val staffList by staffVm.staff.collectAsState()
     var showEnableLockDialog by remember { mutableStateOf(false) }
+    var hasRecoveryCode by remember(settingsVersion) { mutableStateOf(RecoveryCode.isSetUp(context)) }
+    /** A code that was just made and must be shown, once, before anything else. */
+    var newRecoveryCode by remember { mutableStateOf<String?>(null) }
+    var confirmReplaceRecovery by remember { mutableStateOf(false) }
     var bankNames by remember(settingsVersion) { mutableStateOf(SettingsPrefs.bankNames(context)) }
     var paperWidthMm by remember(settingsVersion) { mutableStateOf(SettingsPrefs.paperWidthMm(context)) }
     var newBankText by remember { mutableStateOf("") }
@@ -205,6 +211,11 @@ fun SettingsScreen(
                                     cartViewModel.logInStaff(staff)
                                     SettingsPrefs.setRequireStaffPin(context, true)
                                     showEnableLockDialog = false
+                                    // The way back in if every admin PIN is forgotten.
+                                    if (!RecoveryCode.isSetUp(context)) {
+                                        newRecoveryCode = RecoveryCode.createNew(context)
+                                        hasRecoveryCode = true
+                                    }
                                 } else {
                                     error = "Incorrect PIN, or that PIN isn't an active admin account."
                                 }
@@ -215,6 +226,28 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showEnableLockDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    newRecoveryCode?.let { code ->
+        NewRecoveryCodeDialog(code = code, onDone = { newRecoveryCode = null })
+    }
+
+    if (confirmReplaceRecovery) {
+        AlertDialog(
+            onDismissRequest = { confirmReplaceRecovery = false },
+            title = { Text("Make a new recovery code?") },
+            text = { Text("The old code stops working as soon as the new one is made. Throw away the paper it's on.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmReplaceRecovery = false
+                    newRecoveryCode = RecoveryCode.createNew(context)
+                    hasRecoveryCode = true
+                }) { Text("Make new code") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmReplaceRecovery = false }) { Text("Cancel") }
             }
         )
     }
@@ -688,6 +721,38 @@ fun SettingsScreen(
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(onClick = onLockNow, modifier = Modifier.fillMaxWidth()) {
                         Text("Lock now / switch user")
+                    }
+                }
+                if (requireStaffPin || hasRecoveryCode) {
+                    Spacer(Modifier.height(16.dp))
+                    Text("Recovery code", style = MaterialTheme.typography.labelLarge)
+                    Spacer(Modifier.height(4.dp))
+                    if (hasRecoveryCode) {
+                        Text(
+                            "If every admin PIN is forgotten, \"Forgot admin PIN?\" on the lock " +
+                                "screen takes this code and lets you set a new one. Lost the paper? " +
+                                "Make a new code; the old one stops working.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(onClick = { confirmReplaceRecovery = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Make a new recovery code")
+                        }
+                    } else {
+                        Text(
+                            "No recovery code yet. If every admin PIN is forgotten, the lock " +
+                                "can't be opened. Make one now and write it down.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = {
+                                newRecoveryCode = RecoveryCode.createNew(context)
+                                hasRecoveryCode = true
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Make a recovery code") }
                     }
                 }
 

@@ -113,6 +113,13 @@ And on the **Expenses** tab:
   while it's on the last active admin can't be deleted, switched off or made
   a cashier. If the lock is ever found on with no active admin (after a
   restore, or set up by an older version), it switches itself off
+- **Recovery code** — when the lock is turned on, the app shows a 12-character
+  recovery code once, to write down. If every admin PIN is forgotten,
+  *Forgot admin PIN?* on the lock screen takes that code and lets you set a
+  new PIN for an admin account; nothing is deleted. Only a scrambled (hashed)
+  copy is stored, so the code can't be read back from the phone or a backup.
+  An admin can make a new code in Settings, which stops the old one working.
+  Restoring a backup keeps this phone's current code
 - **Lock now / switch user** from Settings
 
 ### Settings & customization
