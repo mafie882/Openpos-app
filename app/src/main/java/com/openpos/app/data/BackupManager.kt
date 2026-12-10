@@ -308,7 +308,13 @@ class BackupManager(private val repository: PosRepository) {
 
     private fun restoreSettings(context: Context, data: BackupFile, newPaths: Map<String, String>) {
         val logoBefore = SettingsPrefs.businessLogoPath(context)
+        val recoveryBefore = SettingsPrefs.recoveryCodeHash(context)
         SettingsPrefs.replaceAll(context, decodeSettings(data.settings.orEmpty()))
+        // The admin-PIN recovery code on paper is the one made on this phone
+        // most recently. Keep it, so restoring an older backup doesn't quietly
+        // swap in a code nobody has any more. A phone with no code yet (a new
+        // install) takes the backup's, so that code still works after a move.
+        if (recoveryBefore != null) SettingsPrefs.setRecoveryCodeHash(context, recoveryBefore)
         val logo = SettingsPrefs.businessLogoPath(context)
         SettingsPrefs.setBusinessLogoPath(
             context,

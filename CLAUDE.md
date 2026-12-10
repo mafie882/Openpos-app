@@ -48,6 +48,11 @@ on it.
   the admin-PIN dialog that turns the lock on, `BackupManager.guardPinLock`
   and the startup check in `NavGraph` enforce this; keep any new way of
   changing staff or settings behind the same check.
+- The admin-PIN recovery code (`RecoveryCode`) is stored only as a salted
+  hash in `SettingsPrefs` and shown once, when it's made. A restore keeps
+  this phone's hash when it has one (`BackupManager.restoreSettings`), so
+  the code on the owner's paper keeps working. Never store or log the code
+  itself.
 - Never add the `INTERNET` permission or a networking library. The only
   permissions are camera (barcode scanning) and Bluetooth (receipt printer).
 - Don't touch the signing config or `keystore/openpos-debug.keystore`. The fixed

@@ -25,6 +25,21 @@ fun PinLockScreen(onUnlocked: (StaffUser) -> Unit) {
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var selectedRole by remember { mutableStateOf("STAFF") }
+    val allStaff by vm.staff.collectAsState()
+    var showForgot by remember { mutableStateOf(false) }
+
+    if (showForgot) {
+        ForgotAdminPinDialog(
+            allStaff = allStaff,
+            onDismiss = { showForgot = false },
+            onReset = { admin ->
+                vm.saveStaff(admin) {
+                    showForgot = false
+                    onUnlocked(admin)
+                }
+            }
+        )
+    }
 
     fun submit() {
         scope.launch {
@@ -111,6 +126,8 @@ fun PinLockScreen(onUnlocked: (StaffUser) -> Unit) {
                     ) { Text("OK") }
                 }
             }
+            Spacer(Modifier.height(12.dp))
+            TextButton(onClick = { showForgot = true }) { Text("Forgot admin PIN?") }
         }
     }
 }
