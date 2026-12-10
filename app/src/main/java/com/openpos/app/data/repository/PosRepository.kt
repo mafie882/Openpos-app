@@ -1,5 +1,6 @@
 package com.openpos.app.data.repository
 
+import androidx.room.withTransaction
 import com.openpos.app.data.AppDatabase
 import com.openpos.app.data.ChargeCodec
 import com.openpos.app.data.ResolvedCharge
@@ -9,6 +10,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.random.Random
+
+/** Most copies one "Duplicate product" action may create. */
+const val MAX_PRODUCT_COPIES = 50
+
+/** A trailing "(copy)" / "(copy 3)" on a name, stripped so copying a copy doesn't pile up suffixes. */
+private val COPY_SUFFIX = Regex("""\s*\(copy(?: \d+)?\)\s*$""", RegexOption.IGNORE_CASE)
 
 /**
  * Single access point for all local data. No network calls anywhere
@@ -39,6 +46,58 @@ class PosRepository(private val db: AppDatabase) {
         }
 
     suspend fun deleteProduct(product: Product) = db.productDao().delete(product)
+
+    /**
+     * Makes [copies] new products from [source] — same price, cost, tax,
+     * unit, category and so on — so the same details don't have to be typed
+     * again. Returns the new ids in order.
+     *
+     * - Names are "<name> (copy)", "<name> (copy 2)", … skipping any already
+     *   in use, so copies are easy to tell apart and to search for.
+     * - SKU and barcode are left blank: they identify ONE product, and two
+     *   products with the same barcode would make scanning ambiguous.
+     * - Stock starts at 0 unless [copyStock], so copying never silently
+     *   inflates what the shop thinks it has.
+     * - [copyImage] gives each copy its own photo file (see ImageStore.duplicate),
+     *   so changing or removing one photo can't blank another product's.
+     */
+    suspend fun duplicateProduct(
+        source: Product,
+        copies: Int,
+        copyStock: Boolean,
+        copyImage: (String?) -> String?
+    ): List<Long> = withContext(Dispatchers.IO) {
+        val takenNames = db.productDao().getAll().map { it.name.trim().lowercase() }.toMutableSet()
+        val baseName = source.name.replace(COPY_SUFFIX, "").trim().ifBlank { source.name }
+        val ids = mutableListOf<Long>()
+        db.withTransaction {
+            repeat(copies.coerceIn(1, MAX_PRODUCT_COPIES)) {
+                val name = nextCopyName(baseName, takenNames)
+                takenNames.add(name.lowercase())
+                ids += db.productDao().insert(
+                    source.copy(
+                        id = 0,
+                        name = name,
+                        sku = null,
+                        barcode = null,
+                        stockQty = if (copyStock) source.stockQty else 0.0,
+                        imageUri = copyImage(source.imageUri)
+                    )
+                )
+            }
+        }
+        ids
+    }
+
+    private fun nextCopyName(baseName: String, takenLowercase: Set<String>): String {
+        var n = 1
+        var candidate = "$baseName (copy)"
+        while (candidate.lowercase() in takenLowercase) {
+            n++
+            candidate = "$baseName (copy $n)"
+        }
+        return candidate
+    }
 
     suspend fun restock(product: Product, addQty: Double, note: String?) {
         db.productDao().adjustStock(product.id, addQty)

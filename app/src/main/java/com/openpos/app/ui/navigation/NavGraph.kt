@@ -113,7 +113,16 @@ fun OpenPosNavGraph() {
             }
             composable(Screen.ProductEdit.route) { backStackEntry ->
                 val productId = backStackEntry.arguments?.getString("productId")?.toLongOrNull() ?: 0L
-                ProductEditScreen(productId = productId, onDone = { navController.popBackStack() })
+                ProductEditScreen(
+                    productId = productId,
+                    onDone = { navController.popBackStack() },
+                    onOpenProduct = { id ->
+                        // After a single copy: replace this screen with the copy's, so Back still returns to the product list.
+                        navController.navigate(Screen.ProductEdit.create(id)) {
+                            popUpTo(Screen.ProductEdit.route) { inclusive = true }
+                        }
+                    }
+                )
             }
             composable(Screen.Categories.route) {
                 CategoryScreen(onBack = { navController.popBackStack() })

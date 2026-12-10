@@ -311,5 +311,12 @@ data class Quotation(
     val customerName: String? = null,
     val note: String? = null,
     val createdAt: Long,
-    val extraChargesJson: String? = null
+    val extraChargesJson: String? = null,
+    /**
+     * The saved [Customer] this quote was made for, when one was picked
+     * (null for a free-typed name). Lets quotations be found by the
+     * customer's phone number, and keeps the link when a quote is turned
+     * into a real sale.
+     */
+    val customerId: Long? = null
 )

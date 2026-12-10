@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -22,7 +23,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import android.widget.Toast
 import com.openpos.app.data.entity.Product
+import com.openpos.app.data.repository.MAX_PRODUCT_COPIES
 import com.openpos.app.ui.common.LocalProductImage
 import com.openpos.app.util.ImageStore
 import com.openpos.app.util.rememberBarcodeScanner
@@ -35,7 +38,9 @@ val commonUnits = listOf("pcs", "kg", "g", "l", "ml", "box", "dozen", "pack", "m
 @Composable
 fun ProductEditScreen(
     productId: Long,
-    onDone: () -> Unit
+    onDone: () -> Unit,
+    /** Opens another product's edit screen in place of this one (used after making a single copy). */
+    onOpenProduct: (Long) -> Unit = {}
 ) {
     val vm = com.openpos.app.ui.common.appViewModel { app -> ProductViewModel(app.repository) }
     val categories by vm.categories.collectAsState()
@@ -63,6 +68,33 @@ fun ProductEditScreen(
     var categoryId by remember { mutableStateOf<Long?>(null) }
     var unit by remember { mutableStateOf("pcs") }
     var existing by remember { mutableStateOf<Product?>(null) }
+    var showDuplicateDialog by remember { mutableStateOf(false) }
+
+    if (showDuplicateDialog) {
+        existing?.let { source ->
+            DuplicateProductDialog(
+                productName = source.name,
+                onDismiss = { showDuplicateDialog = false },
+                onConfirm = { copies, copyStock ->
+                    showDuplicateDialog = false
+                    vm.duplicateProduct(
+                        source = source,
+                        copies = copies,
+                        copyStock = copyStock,
+                        copyImage = { path -> ImageStore.duplicate(context, path) }
+                    ) { newIds ->
+                        if (newIds.size == 1) {
+                            Toast.makeText(context, "Copy created — edit it here", Toast.LENGTH_SHORT).show()
+                            onOpenProduct(newIds.first())
+                        } else {
+                            Toast.makeText(context, "Created ${newIds.size} copies", Toast.LENGTH_SHORT).show()
+                            onDone()
+                        }
+                    }
+                }
+            )
+        }
+    }
 
     LaunchedEffect(productId) {
         if (productId != 0L) {
@@ -97,6 +129,9 @@ fun ProductEditScreen(
                 },
                 actions = {
                     if (existing != null) {
+                        IconButton(onClick = { showDuplicateDialog = true }) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = "Duplicate product")
+                        }
                         IconButton(onClick = {
                             existing?.let { vm.deleteProduct(it) }
                             onDone()
@@ -266,4 +301,62 @@ fun ProductEditScreen(
             }
         }
     }
+}
+
+@Composable
+private fun DuplicateProductDialog(
+    productName: String,
+    onDismiss: () -> Unit,
+    onConfirm: (copies: Int, copyStock: Boolean) -> Unit
+) {
+    var countText by remember { mutableStateOf("1") }
+    var copyStock by remember { mutableStateOf(false) }
+    val count = countText.toIntOrNull()
+    val valid = count != null && count in 1..MAX_PRODUCT_COPIES
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Duplicate product") },
+        text = {
+            Column {
+                Text(
+                    "Makes copies of \"$productName\" with the same price, cost, tax, unit, " +
+                        "category and photo, so you don't have to type them again. SKU and barcode " +
+                        "are left empty on the copies, so scanning never finds two products.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = countText,
+                    onValueChange = { text -> countText = text.filter { c -> c.isDigit() }.take(3) },
+                    label = { Text("Number of copies (1–$MAX_PRODUCT_COPIES)") },
+                    isError = countText.isNotEmpty() && !valid,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Switch(checked = copyStock, onCheckedChange = { copyStock = it })
+                    Spacer(Modifier.width(8.dp))
+                    Text("Also copy the stock quantity")
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Copies are made from the saved product — save any edits first. " +
+                        "Without the switch, copies start with 0 stock.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = valid,
+                onClick = { if (count != null) onConfirm(count, copyStock) }
+            ) { Text("Create copies") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }

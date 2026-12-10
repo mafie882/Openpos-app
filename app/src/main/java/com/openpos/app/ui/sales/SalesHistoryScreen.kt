@@ -6,43 +6,93 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.openpos.app.ui.common.HistorySearchBar
+import com.openpos.app.ui.common.HistorySearchState
 import com.openpos.app.ui.common.appViewModel
 import com.openpos.app.util.DateFmt
 import com.openpos.app.util.Money
+import com.openpos.app.util.SearchUtil
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SalesHistoryScreen(onOpenReceipt: (Long) -> Unit) {
     val vm = appViewModel { app -> SalesViewModel(app.repository) }
     val sales by vm.sales.collectAsState()
+    val customers by vm.customers.collectAsState()
+    val search = rememberSaveable(saver = HistorySearchState.Saver) { HistorySearchState() }
+
+    val customersById = remember(customers) { customers.associateBy { it.id } }
+    val query = search.query
+    val from = search.from
+    val to = search.to
+    val shown = remember(sales, customersById, query, from, to) {
+        sales.filter { sale ->
+            val customer = sale.customerId?.let { customersById[it] }
+            search.dateMatches(sale.createdAt) &&
+                SearchUtil.matches(
+                    query = query,
+                    textFields = listOf(sale.invoiceNo, sale.customerName, customer?.name),
+                    phone = customer?.phone,
+                    millis = sale.createdAt
+                )
+        }
+    }
 
     Scaffold(topBar = { TopAppBar(title = { Text("Sales history") }) }) { padding ->
-        if (sales.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Text("No sales yet.")
+        Column(Modifier.padding(padding)) {
+            if (sales.isNotEmpty()) {
+                HistorySearchBar(
+                    state = search,
+                    placeholder = "Invoice no, customer, phone or date"
+                )
             }
-        } else {
-            LazyColumn(Modifier.padding(padding)) {
-                items(sales, key = { it.id }) { sale ->
-                    ListItem(
-                        headlineContent = { Text(sale.invoiceNo, fontWeight = FontWeight.Medium) },
-                        supportingContent = {
-                            Column {
-                                Text(DateFmt.full(sale.createdAt))
-                                val extras = listOfNotNull(
-                                    sale.staffName?.let { "Sold by $it" },
-                                    if (!sale.isPaid) "Due: ${Money.format(sale.dueAmount)}" else null
-                                )
-                                if (extras.isNotEmpty()) Text(extras.joinToString(" · "))
-                            }
-                        },
-                        trailingContent = { Text(Money.format(sale.total), fontWeight = FontWeight.Bold) },
-                        modifier = Modifier.clickable { onOpenReceipt(sale.id) }
-                    )
-                    HorizontalDivider()
+            when {
+                sales.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("No sales yet.")
+                }
+                shown.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("No bills match your search.")
+                }
+                else -> {
+                    if (!search.isEmpty) {
+                        Text(
+                            "${shown.size} of ${sales.size} bills",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                    }
+                    LazyColumn {
+                        items(shown, key = { it.id }) { sale ->
+                            val customer = sale.customerId?.let { customersById[it] }
+                            ListItem(
+                                headlineContent = { Text(sale.invoiceNo, fontWeight = FontWeight.Medium) },
+                                supportingContent = {
+                                    Column {
+                                        Text(DateFmt.full(sale.createdAt))
+                                        val who = listOfNotNull(
+                                            sale.customerName?.takeIf { it.isNotBlank() },
+                                            customer?.phone?.takeIf { it.isNotBlank() }
+                                        )
+                                        if (who.isNotEmpty()) Text(who.joinToString(" · "))
+                                        val extras = listOfNotNull(
+                                            sale.staffName?.let { "Sold by $it" },
+                                            if (!sale.isPaid) "Due: ${Money.format(sale.dueAmount)}" else null
+                                        )
+                                        if (extras.isNotEmpty()) Text(extras.joinToString(" · "))
+                                    }
+                                },
+                                trailingContent = { Text(Money.format(sale.total), fontWeight = FontWeight.Bold) },
+                                modifier = Modifier.clickable { onOpenReceipt(sale.id) }
+                            )
+                            HorizontalDivider()
+                        }
+                    }
                 }
             }
         }

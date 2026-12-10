@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.openpos.app.data.dao.*
 import com.openpos.app.data.entity.*
 
@@ -25,7 +27,7 @@ import com.openpos.app.data.entity.*
         Payable::class,
         AdvanceOrder::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -48,6 +50,17 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         @Volatile private var INSTANCE: AppDatabase? = null
 
+        /**
+         * v5 -> v6: quotations remember which saved customer they were made
+         * for. A plain nullable column, so every existing quotation (and
+         * all other data) is kept as-is instead of being wiped.
+         */
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE quotations ADD COLUMN customerId INTEGER")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -55,11 +68,10 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "openpos.db"
                 )
-                    // This app has no server to migrate against, and early
-                    // adopters' local data is small — on a schema bump we
-                    // just recreate the tables rather than hand-writing a
-                    // migration path. A newer release can add a real
-                    // Migration here later if that ever matters.
+                    // Real migrations first, so a normal update keeps the
+                    // shop's data. Only a database older than any migration
+                    // listed here falls back to being recreated.
+                    .addMigrations(MIGRATION_5_6)
                     .fallbackToDestructiveMigration()
                     .build().also { INSTANCE = it }
             }

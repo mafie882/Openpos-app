@@ -2,6 +2,7 @@ package com.openpos.app.ui.sales
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.openpos.app.data.entity.Customer
 import com.openpos.app.data.entity.Sale
 import com.openpos.app.data.entity.SaleItem
 import com.openpos.app.data.repository.PosRepository
@@ -12,6 +13,10 @@ import kotlinx.coroutines.launch
 
 class SalesViewModel(private val repository: PosRepository) : ViewModel() {
     val sales: StateFlow<List<Sale>> = repository.observeSales()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Saved customers, so bills can be searched by the customer's phone number too. */
+    val customers: StateFlow<List<Customer>> = repository.observeCustomers()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     suspend fun getSale(id: Long): Sale? = repository.getSale(id)
