@@ -395,43 +395,73 @@ class PosRepository(private val db: AppDatabase) {
         db.advanceOrderDao().update(order.copy(status = status))
 
     // ---- Backup / restore (raw access for BackupManager) ----
-    suspend fun wipeAndRestore(
-        categories: List<Category>,
-        products: List<Product>,
-        sales: List<Sale>,
-        saleItems: List<SaleItem>,
-        expenses: List<Expense>,
-        expenseCategories: List<ExpenseCategory>,
-        stockMovements: List<StockMovement>,
-        customers: List<Customer> = emptyList(),
-        heldOrders: List<HeldOrder> = emptyList(),
-        refunds: List<Refund> = emptyList(),
-        refundItems: List<RefundItem> = emptyList(),
-        staff: List<StaffUser> = emptyList(),
-        quotations: List<Quotation> = emptyList(),
-        payables: List<Payable> = emptyList(),
-        advanceOrders: List<AdvanceOrder> = emptyList()
-    ) = withContext(Dispatchers.IO) {
-        // clearAllTables() is a blocking call, so this whole restore runs
-        // off the main thread.
-        db.clearAllTables()
+
+    /**
+     * Restores tables from a backup. Each table whose list is non-null is
+     * emptied and refilled from that list; a null list leaves that table
+     * exactly as it is, so a backup holding only some parts doesn't wipe
+     * the rest.
+     *
+     * Everything runs in ONE transaction: if any row fails to insert (or a
+     * foreign key doesn't line up), the whole restore is rolled back and
+     * the shop's current data is left untouched.
+     */
+    suspend fun replaceTables(
+        categories: List<Category>? = null,
+        products: List<Product>? = null,
+        stockMovements: List<StockMovement>? = null,
+        sales: List<Sale>? = null,
+        saleItems: List<SaleItem>? = null,
+        refunds: List<Refund>? = null,
+        refundItems: List<RefundItem>? = null,
+        customers: List<Customer>? = null,
+        expenses: List<Expense>? = null,
+        expenseCategories: List<ExpenseCategory>? = null,
+        heldOrders: List<HeldOrder>? = null,
+        quotations: List<Quotation>? = null,
+        payables: List<Payable>? = null,
+        advanceOrders: List<AdvanceOrder>? = null,
+        staff: List<StaffUser>? = null
+    ) = db.withTransaction {
+        val sql = db.openHelper.writableDatabase
+        // Foreign keys are checked once at commit instead of row by row,
+        // so the insert order below can't trip them half-way.
+        sql.execSQL("PRAGMA defer_foreign_keys = TRUE")
+
+        // Empty children before parents.
+        if (refundItems != null) sql.execSQL("DELETE FROM refund_items")
+        if (refunds != null) sql.execSQL("DELETE FROM refunds")
+        if (saleItems != null) sql.execSQL("DELETE FROM sale_items")
+        if (sales != null) sql.execSQL("DELETE FROM sales")
+        if (stockMovements != null) sql.execSQL("DELETE FROM stock_movements")
+        if (products != null) sql.execSQL("DELETE FROM products")
+        if (categories != null) sql.execSQL("DELETE FROM categories")
+        if (customers != null) sql.execSQL("DELETE FROM customers")
+        if (expenses != null) sql.execSQL("DELETE FROM expenses")
+        if (expenseCategories != null) sql.execSQL("DELETE FROM expense_categories")
+        if (heldOrders != null) sql.execSQL("DELETE FROM held_orders")
+        if (quotations != null) sql.execSQL("DELETE FROM quotations")
+        if (payables != null) sql.execSQL("DELETE FROM payables")
+        if (advanceOrders != null) sql.execSQL("DELETE FROM advance_orders")
+        if (staff != null) sql.execSQL("DELETE FROM staff_users")
+
         // Inserted with their original (nonzero) ids preserved, so that
         // products.categoryId / saleItems.saleId foreign keys still line up.
-        db.categoryDao().insertAll(categories)
-        db.productDao().insertAll(products)
-        db.saleDao().insertAll(sales)
-        db.saleItemDao().insertAll(saleItems)
-        db.expenseDao().insertAll(expenses)
-        db.expenseCategoryDao().insertAll(expenseCategories)
-        db.stockMovementDao().insertAll(stockMovements)
-        db.customerDao().insertAll(customers)
-        db.heldOrderDao().insertAll(heldOrders)
-        db.refundDao().insertAll(refunds)
-        db.refundItemDao().insertAll(refundItems)
-        db.staffUserDao().insertAll(staff)
-        db.quotationDao().insertAll(quotations)
-        db.payableDao().insertAll(payables)
-        db.advanceOrderDao().insertAll(advanceOrders)
+        categories?.let { db.categoryDao().insertAll(it) }
+        products?.let { db.productDao().insertAll(it) }
+        stockMovements?.let { db.stockMovementDao().insertAll(it) }
+        sales?.let { db.saleDao().insertAll(it) }
+        saleItems?.let { db.saleItemDao().insertAll(it) }
+        refunds?.let { db.refundDao().insertAll(it) }
+        refundItems?.let { db.refundItemDao().insertAll(it) }
+        customers?.let { db.customerDao().insertAll(it) }
+        expenses?.let { db.expenseDao().insertAll(it) }
+        expenseCategories?.let { db.expenseCategoryDao().insertAll(it) }
+        heldOrders?.let { db.heldOrderDao().insertAll(it) }
+        quotations?.let { db.quotationDao().insertAll(it) }
+        payables?.let { db.payableDao().insertAll(it) }
+        advanceOrders?.let { db.advanceOrderDao().insertAll(it) }
+        staff?.let { db.staffUserDao().insertAll(it) }
         Unit
     }
 

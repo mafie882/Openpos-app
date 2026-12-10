@@ -37,6 +37,11 @@ on it.
 - New columns must be nullable or have a default, and stay nullable in the
   entity: `BackupManager` serialises entities straight through Gson, which
   ignores Kotlin defaults when it restores an older backup.
+- The backup must keep holding everything. A new table goes into a
+  `BackupPart` in `BackupManager` (export, `restoreFrom`, `describe`) and into
+  `PosRepository.replaceTables`; tables linked by a foreign key must share one
+  part. A new stored file (like product photos) needs adding to the zip and to
+  `PHOTO_ENTRY`. New `SettingsPrefs` keys are backed up automatically.
 - Never add the `INTERNET` permission or a networking library. The only
   permissions are camera (barcode scanning) and Bluetooth (receipt printer).
 - Don't touch the signing config or `keystore/openpos-debug.keystore`. The fixed

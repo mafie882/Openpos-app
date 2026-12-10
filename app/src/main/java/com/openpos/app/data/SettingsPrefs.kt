@@ -169,4 +169,33 @@ object SettingsPrefs {
     fun setBillFieldOrder(context: Context, order: List<String>) {
         prefs(context).edit().putString(KEY_BILL_FIELD_ORDER, order.joinToString(SEP)).apply()
     }
+
+    // --- Backup / restore (BackupManager) ---
+    // Works on every stored key rather than a fixed list, so a setting added
+    // later is backed up and restored without anyone remembering to add it here.
+
+    /** Every setting currently stored. Keys never set are absent (they use their defaults). */
+    fun allValues(context: Context): Map<String, *> = prefs(context).all
+
+    /**
+     * Replaces every stored setting with [values], so the app ends up set up
+     * exactly as it was when the backup was made. A key absent from [values]
+     * goes back to its default. Supported value types: String, Boolean, Int,
+     * Long, Float and Set<String> — the types SharedPreferences itself stores.
+     */
+    fun replaceAll(context: Context, values: Map<String, Any>) {
+        val editor = prefs(context).edit().clear()
+        values.forEach { (key, value) ->
+            when (value) {
+                is String -> editor.putString(key, value)
+                is Boolean -> editor.putBoolean(key, value)
+                is Int -> editor.putInt(key, value)
+                is Long -> editor.putLong(key, value)
+                is Float -> editor.putFloat(key, value)
+                is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
+            }
+        }
+        // commit(), not apply(): the restore reads these back straight away.
+        editor.commit()
+    }
 }
