@@ -115,11 +115,17 @@ And on the **Expenses** tab:
 - **Bill layout** — logo, a custom footer message, show or hide each field
   (staff name, customer name, address, phone, item notes, amount in words),
   small / medium / large text, and a reorderable header
-- **Backup & restore** — export your database to a single JSON file you
-  choose where to save (you can pick which parts to include), and import it
-  back, e.g. to move to a new phone. Importing replaces everything currently
-  in the app. This is the only "sync" the app has — it's a file you move
-  yourself, never a server
+- **Backup & restore** — save everything in the app to a single .zip file you
+  choose where to keep: sales and refunds (with credit/due details), products,
+  categories and stock history, the product photos and shop logo themselves,
+  customers, expenses, held orders, quotations, advance orders, payables,
+  staff accounts, and every setting (currency, business details, bank list,
+  bill layout, printer, theme, PIN lock). "Everything" is ticked by default;
+  you can untick parts for a smaller file. Importing first shows what the file
+  holds and when it was saved, then replaces only the parts that are in the
+  file, all at once (if anything fails, nothing is changed). Older .json
+  backups still import. This is the only "sync" the app has — it's a file you
+  move yourself, never a server
 
 ## What's not included (yet)
 
@@ -142,7 +148,7 @@ these can be added later without a rewrite.
 - Kotlin, Jetpack Compose (Material 3), Navigation Compose
 - Room (local SQLite database) — the *only* place data lives. Schema changes
   ship as real migrations so existing shop data is kept on update
-- Gson, used only to read/write your own local backup JSON file
+- Gson, used only to read/write the data inside your own local backup file
 - zxing-android-embedded for the barcode scanner — a self-contained camera
   screen, no Google Play Services or network call involved
 - zip4j for password-protected report exports
@@ -180,7 +186,7 @@ app/src/main/java/com/openpos/app/
     dao/             Room DAOs
     AppDatabase.kt   Database + migrations
     repository/      PosRepository — the single source of truth
-    BackupManager.kt JSON export/import
+    BackupManager.kt Backup .zip export/import (tables, settings, photos)
     SettingsPrefs.kt Local preferences (currency, bill layout, theme, ...)
     Permissions.kt   Cashier permissions
     HeldOrderCodec.kt, ChargeCodec.kt   Small JSON codecs for held orders,

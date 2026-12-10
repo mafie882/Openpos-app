@@ -26,6 +26,10 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.font.FontWeight
+import com.openpos.app.data.BackupManager
+import com.openpos.app.data.BackupManager.BackupPart
 import com.openpos.app.data.SettingsPrefs
 import com.openpos.app.ui.cart.CartViewModel
 import com.openpos.app.ui.common.LocalProductImage
@@ -36,8 +40,12 @@ import com.openpos.app.ui.theme.AccentPreset
 import com.openpos.app.ui.theme.ThemeMode
 import com.openpos.app.ui.theme.ThemeState
 import com.openpos.app.util.ImageStore
+import com.openpos.app.util.DateFmt
 import com.openpos.app.util.Money
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -52,26 +60,30 @@ fun SettingsScreen(
     val staffVm = appViewModel { a -> StaffViewModel(a.repository) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var currencySymbol by remember { mutableStateOf(Money.symbol) }
-    var businessName by remember { mutableStateOf(SettingsPrefs.businessName(context)) }
-    var businessAddress by remember { mutableStateOf(SettingsPrefs.businessAddress(context)) }
-    var businessPhone by remember { mutableStateOf(SettingsPrefs.businessPhone(context)) }
+    // Bumped after a backup is restored, so every field below re-reads the
+    // restored settings. Without it the screen would keep showing (and, on
+    // the next edit of e.g. the bank list, write back) the old values.
+    var settingsVersion by remember { mutableIntStateOf(0) }
+    var currencySymbol by remember(settingsVersion) { mutableStateOf(Money.symbol) }
+    var businessName by remember(settingsVersion) { mutableStateOf(SettingsPrefs.businessName(context)) }
+    var businessAddress by remember(settingsVersion) { mutableStateOf(SettingsPrefs.businessAddress(context)) }
+    var businessPhone by remember(settingsVersion) { mutableStateOf(SettingsPrefs.businessPhone(context)) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
-    var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
-    var requireStaffPin by remember { mutableStateOf(SettingsPrefs.requireStaffPin(context)) }
-    var bankNames by remember { mutableStateOf(SettingsPrefs.bankNames(context)) }
-    var paperWidthMm by remember { mutableStateOf(SettingsPrefs.paperWidthMm(context)) }
+    var statusIsError by remember { mutableStateOf(false) }
+    var requireStaffPin by remember(settingsVersion) { mutableStateOf(SettingsPrefs.requireStaffPin(context)) }
+    var bankNames by remember(settingsVersion) { mutableStateOf(SettingsPrefs.bankNames(context)) }
+    var paperWidthMm by remember(settingsVersion) { mutableStateOf(SettingsPrefs.paperWidthMm(context)) }
     var newBankText by remember { mutableStateOf("") }
-    var businessLogoPath by remember { mutableStateOf(SettingsPrefs.businessLogoPath(context)) }
-    var footerMessage by remember { mutableStateOf(SettingsPrefs.footerMessage(context)) }
-    var showStaffNameOnBill by remember { mutableStateOf(SettingsPrefs.showStaffNameOnBill(context)) }
-    var showAmountInWordsOnBill by remember { mutableStateOf(SettingsPrefs.showAmountInWordsOnBill(context)) }
-    var showItemNotesOnBill by remember { mutableStateOf(SettingsPrefs.showItemNotesOnBill(context)) }
-    var showCustomerNameOnBill by remember { mutableStateOf(SettingsPrefs.showCustomerNameOnBill(context)) }
-    var showBusinessAddressOnBill by remember { mutableStateOf(SettingsPrefs.showBusinessAddressOnBill(context)) }
-    var showBusinessPhoneOnBill by remember { mutableStateOf(SettingsPrefs.showBusinessPhoneOnBill(context)) }
-    var billFontSize by remember { mutableStateOf(SettingsPrefs.billFontSize(context)) }
-    var billFieldOrder by remember { mutableStateOf(SettingsPrefs.billFieldOrder(context)) }
+    var businessLogoPath by remember(settingsVersion) { mutableStateOf(SettingsPrefs.businessLogoPath(context)) }
+    var footerMessage by remember(settingsVersion) { mutableStateOf(SettingsPrefs.footerMessage(context)) }
+    var showStaffNameOnBill by remember(settingsVersion) { mutableStateOf(SettingsPrefs.showStaffNameOnBill(context)) }
+    var showAmountInWordsOnBill by remember(settingsVersion) { mutableStateOf(SettingsPrefs.showAmountInWordsOnBill(context)) }
+    var showItemNotesOnBill by remember(settingsVersion) { mutableStateOf(SettingsPrefs.showItemNotesOnBill(context)) }
+    var showCustomerNameOnBill by remember(settingsVersion) { mutableStateOf(SettingsPrefs.showCustomerNameOnBill(context)) }
+    var showBusinessAddressOnBill by remember(settingsVersion) { mutableStateOf(SettingsPrefs.showBusinessAddressOnBill(context)) }
+    var showBusinessPhoneOnBill by remember(settingsVersion) { mutableStateOf(SettingsPrefs.showBusinessPhoneOnBill(context)) }
+    var billFontSize by remember(settingsVersion) { mutableStateOf(SettingsPrefs.billFontSize(context)) }
+    var billFieldOrder by remember(settingsVersion) { mutableStateOf(SettingsPrefs.billFieldOrder(context)) }
 
     val logoPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -137,27 +149,54 @@ fun SettingsScreen(
         )
     }
 
-    var pendingExportCategories by remember { mutableStateOf<Set<com.openpos.app.data.BackupManager.BackupCategory>?>(null) }
-    var showBackupCategoryDialog by remember { mutableStateOf(false) }
-    var selectedBackupCategories by remember { mutableStateOf(com.openpos.app.data.BackupManager.BackupCategory.entries.toSet()) }
+    val allBackupParts = remember { BackupPart.entries.toSet() }
+    var pendingExportParts by remember { mutableStateOf<Set<BackupPart>?>(null) }
+    var showBackupPartsDialog by remember { mutableStateOf(false) }
+    var selectedBackupParts by remember { mutableStateOf(allBackupParts) }
+    /** Non-null while a backup is being saved, read or restored: what to show next to the spinner. */
+    var backupBusy by remember { mutableStateOf<String?>(null) }
+    var pendingRestore by remember { mutableStateOf<Pair<Uri, BackupManager.Preview>?>(null) }
 
     val exportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json")
+        ActivityResultContracts.CreateDocument("application/zip")
     ) { uri: Uri? ->
-        val cats = pendingExportCategories
-        if (uri != null && cats != null) {
+        val parts = pendingExportParts
+        pendingExportParts = null
+        if (uri != null && parts != null) {
+            backupBusy = "Saving backup…"
+            statusMessage = null
             scope.launch {
-                app.backupManager.exportTo(context, uri, cats)
-                statusMessage = "Backup saved."
+                try {
+                    val lines = app.backupManager.exportTo(context, uri, parts)
+                    statusIsError = false
+                    statusMessage = "Backup saved. It holds:\n" + lines.joinToString("\n") { "• $it" }
+                } catch (e: Exception) {
+                    statusIsError = true
+                    statusMessage = "The backup could not be saved: ${e.message ?: e.javaClass.simpleName}"
+                } finally {
+                    backupBusy = null
+                }
             }
         }
-        pendingExportCategories = null
     }
 
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
-        if (uri != null) pendingImportUri = uri
+        if (uri != null) {
+            backupBusy = "Reading backup…"
+            statusMessage = null
+            scope.launch {
+                try {
+                    pendingRestore = uri to app.backupManager.preview(context, uri)
+                } catch (e: Exception) {
+                    statusIsError = true
+                    statusMessage = e.message ?: "Couldn't read that file."
+                } finally {
+                    backupBusy = null
+                }
+            }
+        }
     }
 
     Scaffold(topBar = { TopAppBar(title = { Text("Settings") }) }) { padding ->
@@ -589,27 +628,44 @@ fun SettingsScreen(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "This app has no account and no cloud sync. Everything is stored only " +
-                        "on this device. Use these buttons to save a backup file yourself, " +
-                        "or move your data to a new phone.",
+                        "on this device. A backup saves all of it — sales, products and their " +
+                        "photos, customers, staff, money records and every setting — into one " +
+                        ".zip file you keep somewhere safe (a computer, a memory card, a cloud " +
+                        "folder). If this phone is lost or broken, install OpenPOS on another " +
+                        "phone and import that file to get everything back.",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Spacer(Modifier.height(16.dp))
 
                 Button(
-                    onClick = { showBackupCategoryDialog = true },
+                    onClick = { showBackupPartsDialog = true },
+                    enabled = backupBusy == null,
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Export backup file") }
 
                 Spacer(Modifier.height(10.dp))
 
                 OutlinedButton(
-                    onClick = { importLauncher.launch(arrayOf("application/json")) },
+                    // Any type: zips are reported under several MIME types, and
+                    // older backups are .json. The file is checked once picked.
+                    onClick = { importLauncher.launch(arrayOf("*/*")) },
+                    enabled = backupBusy == null,
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Import backup file") }
 
+                backupBusy?.let {
+                    Spacer(Modifier.height(12.dp))
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(4.dp))
+                    Text(it, style = MaterialTheme.typography.bodySmall)
+                }
+
                 statusMessage?.let {
                     Spacer(Modifier.height(12.dp))
-                    Text(it, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        it,
+                        color = if (statusIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                    )
                 }
             }
 
@@ -625,74 +681,143 @@ fun SettingsScreen(
         }
     }
 
-    if (showBackupCategoryDialog) {
+    if (showBackupPartsDialog) {
         AlertDialog(
-            onDismissRequest = { showBackupCategoryDialog = false },
+            onDismissRequest = { showBackupPartsDialog = false },
             title = { Text("What to include in this backup?") },
             text = {
-                Column {
-                    com.openpos.app.data.BackupManager.BackupCategory.entries.forEach { cat ->
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    val everything = selectedBackupParts == allBackupParts
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { selectedBackupParts = if (everything) emptySet() else allBackupParts }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TriStateCheckbox(
+                            state = when {
+                                everything -> ToggleableState.On
+                                selectedBackupParts.isEmpty() -> ToggleableState.Off
+                                else -> ToggleableState.Indeterminate
+                            },
+                            onClick = { selectedBackupParts = if (everything) emptySet() else allBackupParts }
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Everything (recommended)", fontWeight = FontWeight.SemiBold)
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                    allBackupParts.forEach { part ->
+                        val toggle = {
+                            selectedBackupParts = if (part in selectedBackupParts) {
+                                selectedBackupParts - part
+                            } else {
+                                selectedBackupParts + part
+                            }
+                        }
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .clickable {
-                                    selectedBackupCategories = if (cat in selectedBackupCategories) {
-                                        selectedBackupCategories - cat
-                                    } else {
-                                        selectedBackupCategories + cat
-                                    }
-                                }
-                                .padding(vertical = 6.dp),
+                                .clickable { toggle() }
+                                .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Checkbox(
-                                checked = cat in selectedBackupCategories,
-                                onCheckedChange = {
-                                    selectedBackupCategories = if (it) {
-                                        selectedBackupCategories + cat
-                                    } else {
-                                        selectedBackupCategories - cat
-                                    }
-                                }
-                            )
+                            Checkbox(checked = part in selectedBackupParts, onCheckedChange = { toggle() })
                             Spacer(Modifier.width(4.dp))
-                            Text(cat.label)
+                            Column {
+                                Text(part.label)
+                                Text(
+                                    part.detail,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
+                    }
+                    if (!everything && selectedBackupParts.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "Restoring this file will replace only the ticked parts and leave the rest alone.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
                 }
             },
             confirmButton = {
                 TextButton(
-                    enabled = selectedBackupCategories.isNotEmpty(),
+                    enabled = selectedBackupParts.isNotEmpty(),
                     onClick = {
-                        pendingExportCategories = selectedBackupCategories
-                        showBackupCategoryDialog = false
-                        exportLauncher.launch("openpos-backup-${System.currentTimeMillis()}.json")
+                        pendingExportParts = selectedBackupParts
+                        showBackupPartsDialog = false
+                        val stamp = SimpleDateFormat("yyyy-MM-dd-HHmm", Locale.US).format(Date())
+                        exportLauncher.launch("OpenPOS-backup-$stamp.zip")
                     }
                 ) { Text("Export") }
             },
             dismissButton = {
-                TextButton(onClick = { showBackupCategoryDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showBackupPartsDialog = false }) { Text("Cancel") }
             }
         )
     }
 
-    pendingImportUri?.let { uri ->
+    pendingRestore?.let { (uri, preview) ->
         AlertDialog(
-            onDismissRequest = { pendingImportUri = null },
-            title = { Text("Replace all data?") },
-            text = { Text("Importing a backup replaces everything currently stored in this app. This cannot be undone.") },
+            onDismissRequest = { pendingRestore = null },
+            title = { Text("Restore this backup?") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    preview.exportedAt?.let {
+                        Text("Saved ${DateFmt.full(it)}", style = MaterialTheme.typography.bodySmall)
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    Text("This file holds:", style = MaterialTheme.typography.labelLarge)
+                    preview.lines.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        when {
+                            preview.isOldFormat ->
+                                "This is an older backup file. Restoring it replaces all sales, products, " +
+                                    "customers, expenses, staff and other records on this phone. Older " +
+                                    "backups don't hold settings or photos, so those stay as they are here."
+                            preview.parts == allBackupParts ->
+                                "Restoring replaces everything on this phone with the copy in this file."
+                            else ->
+                                "Restoring replaces only the parts listed above. Everything else on this " +
+                                    "phone stays as it is."
+                        }
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "This can't be undone. If you might still need what's on this phone now, " +
+                            "export a backup of it first.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
             confirmButton = {
                 TextButton(onClick = {
+                    pendingRestore = null
+                    backupBusy = "Restoring…"
+                    statusMessage = null
                     scope.launch {
-                        app.backupManager.importFrom(context, uri)
-                        statusMessage = "Backup restored."
-                        pendingImportUri = null
+                        try {
+                            val lines = app.backupManager.restoreFrom(context, uri)
+                            settingsVersion++
+                            statusIsError = false
+                            statusMessage = "Backup restored:\n" + lines.joinToString("\n") { "• $it" }
+                        } catch (e: Exception) {
+                            statusIsError = true
+                            statusMessage = "Restore failed, so nothing on this phone was replaced. " +
+                                (e.message ?: e.javaClass.simpleName)
+                        } finally {
+                            backupBusy = null
+                        }
                     }
-                }) { Text("Replace data") }
+                }) { Text("Restore") }
             },
             dismissButton = {
-                TextButton(onClick = { pendingImportUri = null }) { Text("Cancel") }
+                TextButton(onClick = { pendingRestore = null }) { Text("Cancel") }
             }
         )
     }
