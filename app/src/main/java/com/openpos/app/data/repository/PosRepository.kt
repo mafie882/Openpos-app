@@ -261,16 +261,37 @@ class PosRepository(private val db: AppDatabase) {
     /** All sales still owed, oldest first — the "who owes us money" list. */
     fun observeCreditSales(): Flow<List<Sale>> = db.saleDao().observeDue()
 
+    // ---- Due payments (money received later against a credit / due sale) ----
+    fun observeDuePayments(): Flow<List<DuePayment>> = db.duePaymentDao().observeAll()
+    suspend fun duePaymentsForSale(saleId: Long) = db.duePaymentDao().getForSale(saleId)
+    suspend fun duePaymentsBetween(from: Long, to: Long) = db.duePaymentDao().getBetween(from, to)
+    suspend fun allDuePayments() = db.duePaymentDao().getAll()
+
     /**
-     * Records a payment against an outstanding credit sale. Reduces
-     * [Sale.dueAmount] and bumps [Sale.amountPaid]; flips [Sale.isPaid]
-     * once the due amount reaches zero. Never lets a payment push the
-     * due amount below zero.
+     * Records a payment received against an outstanding credit sale: reduces
+     * [Sale.dueAmount], bumps [Sale.amountPaid], flips [Sale.isPaid] once
+     * nothing is owed, and saves a [DuePayment] row (with its own receipt
+     * number) so the payment shows on the bill and can be printed.
+     *
+     * The sale is read fresh inside the transaction, so a payment recorded
+     * from another screen a moment earlier can't be counted twice. The amount
+     * is capped at what's due, so the due amount never goes below zero.
+     * Returns the saved payment, or null if nothing was due (or [amount] ≤ 0).
      */
-    suspend fun settlePayment(sale: Sale, amount: Double) {
+    suspend fun receiveDuePayment(
+        saleId: Long,
+        amount: Double,
+        paymentMethod: String,
+        bankName: String?,
+        note: String?,
+        staffId: Long?,
+        staffName: String?
+    ): DuePayment? = db.withTransaction {
+        val sale = db.saleDao().getById(saleId) ?: return@withTransaction null
         val applied = amount.coerceIn(0.0, sale.dueAmount)
-        if (applied <= 0.0) return
-        val newDue = (sale.dueAmount - applied).coerceAtLeast(0.0)
+        if (applied <= 0.0) return@withTransaction null
+        val remaining = sale.dueAmount - applied
+        val newDue = if (remaining <= 0.009) 0.0 else remaining
         db.saleDao().update(
             sale.copy(
                 dueAmount = newDue,
@@ -278,6 +299,19 @@ class PosRepository(private val db: AppDatabase) {
                 isPaid = newDue <= 0.009
             )
         )
+        val payment = DuePayment(
+            saleId = sale.id,
+            receiptNo = String.format(Locale.US, "PAY-%06d", db.duePaymentDao().count() + 1),
+            amount = applied,
+            dueBefore = sale.dueAmount,
+            paymentMethod = paymentMethod,
+            bankName = bankName?.trim()?.ifBlank { null },
+            note = note?.trim()?.ifBlank { null },
+            staffId = staffId,
+            staffName = staffName,
+            createdAt = System.currentTimeMillis()
+        )
+        payment.copy(id = db.duePaymentDao().insert(payment))
     }
 
     // ---- Expenses ----
@@ -429,6 +463,7 @@ class PosRepository(private val db: AppDatabase) {
         saleItems: List<SaleItem>? = null,
         refunds: List<Refund>? = null,
         refundItems: List<RefundItem>? = null,
+        duePayments: List<DuePayment>? = null,
         customers: List<Customer>? = null,
         expenses: List<Expense>? = null,
         expenseCategories: List<ExpenseCategory>? = null,
@@ -446,6 +481,7 @@ class PosRepository(private val db: AppDatabase) {
         // Empty children before parents.
         if (refundItems != null) sql.execSQL("DELETE FROM refund_items")
         if (refunds != null) sql.execSQL("DELETE FROM refunds")
+        if (duePayments != null) sql.execSQL("DELETE FROM due_payments")
         if (saleItems != null) sql.execSQL("DELETE FROM sale_items")
         if (sales != null) sql.execSQL("DELETE FROM sales")
         if (stockMovements != null) sql.execSQL("DELETE FROM stock_movements")
@@ -469,6 +505,7 @@ class PosRepository(private val db: AppDatabase) {
         saleItems?.let { db.saleItemDao().insertAll(it) }
         refunds?.let { db.refundDao().insertAll(it) }
         refundItems?.let { db.refundItemDao().insertAll(it) }
+        duePayments?.let { db.duePaymentDao().insertAll(it) }
         customers?.let { db.customerDao().insertAll(it) }
         expenses?.let { db.expenseDao().insertAll(it) }
         expenseCategories?.let { db.expenseCategoryDao().insertAll(it) }

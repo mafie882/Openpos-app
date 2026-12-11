@@ -322,7 +322,8 @@ class CartViewModel(private val repository: PosRepository) : ViewModel() {
             customerName = customerName.ifBlank { null },
             note = note.ifBlank { null },
             createdAt = System.currentTimeMillis(),
-            extraChargesJson = if (extraCharges.isEmpty()) null else ChargeCodec.encodeLines(extraCharges)
+            extraChargesJson = if (extraCharges.isEmpty()) null else ChargeCodec.encodeLines(extraCharges),
+            customerId = customerId
         )
         viewModelScope.launch {
             repository.holdOrder(order)
@@ -356,6 +357,7 @@ class CartViewModel(private val repository: PosRepository) : ViewModel() {
             lines.value = restored
             orderDiscount = order.orderDiscount
             customerName = order.customerName ?: ""
+            customerId = order.customerId
             note = order.note ?: ""
             extraCharges = ChargeCodec.decodeLines(order.extraChargesJson)
             roundOffAdjustment = 0.0

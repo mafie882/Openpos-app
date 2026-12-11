@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Undo
@@ -19,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.openpos.app.data.ChargeCodec
 import com.openpos.app.data.SettingsPrefs
+import com.openpos.app.data.entity.DuePayment
 import com.openpos.app.data.entity.Sale
 import com.openpos.app.data.entity.SaleItem
 import com.openpos.app.data.repository.PosRepository
@@ -29,7 +31,10 @@ import com.openpos.app.util.BtPrinter
 import com.openpos.app.util.DateFmt
 import com.openpos.app.util.EscPos
 import com.openpos.app.util.Money
+import com.openpos.app.util.MoneyReceipt
+import com.openpos.app.util.MoneyReceipts
 import com.openpos.app.util.NumberToWords
+import com.openpos.app.util.paymentLabel
 import com.openpos.app.util.trimZeros
 import kotlinx.coroutines.launch
 import java.io.File
@@ -43,6 +48,9 @@ fun ReceiptScreen(saleId: Long, cartViewModel: com.openpos.app.ui.cart.CartViewM
     val scope = rememberCoroutineScope()
     var sale by remember { mutableStateOf<Sale?>(null) }
     var items by remember { mutableStateOf<List<SaleItem>>(emptyList()) }
+    var duePayments by remember { mutableStateOf<List<DuePayment>>(emptyList()) }
+    var showReceivePayment by remember { mutableStateOf(false) }
+    var moneyReceipt by remember { mutableStateOf<Pair<MoneyReceipt, String?>?>(null) }
     var alreadyRefunded by remember { mutableStateOf<Map<Long, Double>>(emptyMap()) }
     var showRefundDialog by remember { mutableStateOf(false) }
     var showPrintMethodDialog by remember { mutableStateOf(false) }
@@ -52,6 +60,7 @@ fun ReceiptScreen(saleId: Long, cartViewModel: com.openpos.app.ui.cart.CartViewM
     LaunchedEffect(saleId, refreshTrigger) {
         sale = vm.getSale(saleId)
         items = vm.getItems(saleId)
+        duePayments = vm.getDuePayments(saleId)
         alreadyRefunded = items.associate { it.id to vm.refundedQtyFor(it.id) }
     }
 
@@ -69,6 +78,26 @@ fun ReceiptScreen(saleId: Long, cartViewModel: com.openpos.app.ui.cart.CartViewM
                 }
             )
         }
+    }
+
+    if (showReceivePayment) {
+        sale?.let { s ->
+            ReceiveDuePaymentDialog(
+                sale = s,
+                staffId = cartViewModel?.loggedInStaffId,
+                staffName = cartViewModel?.loggedInStaffName,
+                onDismiss = { showReceivePayment = false },
+                onReceived = { payment ->
+                    showReceivePayment = false
+                    moneyReceipt = MoneyReceipts.duePayment(s, payment) to "Payment saved"
+                    refreshTrigger++
+                }
+            )
+        }
+    }
+
+    moneyReceipt?.let { (receipt, heading) ->
+        MoneyReceiptDialog(receipt = receipt, heading = heading, onDismiss = { moneyReceipt = null })
     }
 
     if (showPrintMethodDialog) {
@@ -90,7 +119,7 @@ fun ReceiptScreen(saleId: Long, cartViewModel: com.openpos.app.ui.cart.CartViewM
                     TextButton(onClick = {
                         showPrintMethodDialog = false
                         val businessName = SettingsPrefs.businessName(context).ifBlank { "OpenPOS" }
-                        val html = buildReceiptHtml(context, businessName, s, items)
+                        val html = buildReceiptHtml(context, businessName, s, items, duePayments)
                         A4Printer.printHtml(context, s.invoiceNo, html)
                     }) { Text("Full page (A4)") }
                 },
@@ -127,7 +156,8 @@ fun ReceiptScreen(saleId: Long, cartViewModel: com.openpos.app.ui.cart.CartViewM
                             showBusinessAddress = SettingsPrefs.showBusinessAddressOnBill(context),
                             showBusinessPhone = SettingsPrefs.showBusinessPhoneOnBill(context),
                             fontSize = SettingsPrefs.billFontSize(context),
-                            fieldOrder = SettingsPrefs.billFieldOrder(context)
+                            fieldOrder = SettingsPrefs.billFieldOrder(context),
+                            duePayments = duePayments
                         )
                         val result = BtPrinter.print(context, address, bytes)
                         val msg = if (result.isSuccess) "Sent to printer" else "Couldn't reach printer"
@@ -162,7 +192,7 @@ fun ReceiptScreen(saleId: Long, cartViewModel: com.openpos.app.ui.cart.CartViewM
                     OutlinedButton(
                         onClick = {
                             sale?.let { s ->
-                                val text = buildReceiptText(context, s, items)
+                                val text = buildReceiptText(context, s, items, duePayments)
                                 val intent = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
                                     putExtra(Intent.EXTRA_TEXT, text)
@@ -291,7 +321,17 @@ fun ReceiptScreen(saleId: Long, cartViewModel: com.openpos.app.ui.cart.CartViewM
                 }
                 Spacer(Modifier.height(4.dp))
                 val methodLabel = if (!s.bankName.isNullOrBlank()) "${s.paymentMethod} (${s.bankName})" else s.paymentMethod
-                ReceiptTotalRow("Paid ($methodLabel)", s.amountPaid)
+                if (duePayments.isEmpty()) {
+                    ReceiptTotalRow("Paid ($methodLabel)", s.amountPaid)
+                } else {
+                    ReceiptTotalRow("Paid at sale ($methodLabel)", paidAtSale(s, duePayments))
+                    Spacer(Modifier.height(6.dp))
+                    Text("Due payments received", style = MaterialTheme.typography.labelLarge)
+                    duePayments.forEach { p ->
+                        DuePaymentRow(p, onClick = { moneyReceipt = MoneyReceipts.duePayment(s, p) to null })
+                    }
+                    ReceiptTotalRow("Total paid", s.amountPaid, bold = true)
+                }
                 if (s.changeDue > 0) ReceiptTotalRow("Change", s.changeDue)
                 if (s.refundedAmount > 0) ReceiptTotalRow("Refunded", -s.refundedAmount)
                 if (!s.isPaid) {
@@ -302,6 +342,15 @@ fun ReceiptScreen(saleId: Long, cartViewModel: com.openpos.app.ui.cart.CartViewM
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.error
                     )
+                    val canReceive = cartViewModel?.can(com.openpos.app.data.Permission.MANAGE_CREDIT_DUE) ?: true
+                    if (canReceive && s.dueAmount > 0) {
+                        Spacer(Modifier.height(6.dp))
+                        FilledTonalButton(onClick = { showReceivePayment = true }) {
+                            Icon(Icons.Default.Payments, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Receive due payment")
+                        }
+                    }
                 } else {
                     Spacer(Modifier.height(4.dp))
                     Text(
@@ -323,6 +372,46 @@ fun ReceiptScreen(saleId: Long, cartViewModel: com.openpos.app.ui.cart.CartViewM
     }
 }
 
+/** What was paid when the sale was made: everything paid minus the due payments received later. */
+private fun paidAtSale(sale: Sale, duePayments: List<DuePayment>): Double =
+    (sale.amountPaid - duePayments.sumOf { it.amount }).coerceAtLeast(0.0)
+
+/** One due payment on the bill: date, method and receipt number, and the amount. Tap for its money receipt. */
+@Composable
+private fun DuePaymentRow(payment: DuePayment, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(DateFmt.full(payment.createdAt), style = MaterialTheme.typography.bodyMedium)
+            Text(
+                listOfNotNull(
+                    paymentLabel(payment.paymentMethod, payment.bankName),
+                    payment.receiptNo,
+                    payment.staffName?.let { "by $it" }
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (!payment.note.isNullOrBlank()) {
+                Text(payment.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Text(Money.format(payment.amount))
+        Icon(
+            Icons.Default.Print,
+            contentDescription = "Payment receipt",
+            modifier = Modifier.padding(start = 8.dp).size(18.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
 @Composable
 private fun ReceiptTotalRow(label: String, amount: Double, bold: Boolean = false) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -331,7 +420,12 @@ private fun ReceiptTotalRow(label: String, amount: Double, bold: Boolean = false
     }
 }
 
-private fun buildReceiptText(context: android.content.Context, sale: Sale, items: List<SaleItem>): String {
+private fun buildReceiptText(
+    context: android.content.Context,
+    sale: Sale,
+    items: List<SaleItem>,
+    duePayments: List<DuePayment>
+): String {
     val sb = StringBuilder()
     val businessName = SettingsPrefs.businessName(context)
     val businessAddress = SettingsPrefs.businessAddress(context)
@@ -375,7 +469,19 @@ private fun buildReceiptText(context: android.content.Context, sale: Sale, items
     sb.appendLine("Total: ${Money.format(sale.total)}")
     if (showAmountInWords) sb.appendLine("In words: ${NumberToWords.amountInWords(sale.total)}")
     val methodLabel = if (!sale.bankName.isNullOrBlank()) "${sale.paymentMethod} (${sale.bankName})" else sale.paymentMethod
-    sb.appendLine("Paid ($methodLabel): ${Money.format(sale.amountPaid)}")
+    if (duePayments.isEmpty()) {
+        sb.appendLine("Paid ($methodLabel): ${Money.format(sale.amountPaid)}")
+    } else {
+        sb.appendLine("Paid at sale ($methodLabel): ${Money.format(paidAtSale(sale, duePayments))}")
+        sb.appendLine("Due payments received:")
+        duePayments.forEach { p ->
+            sb.appendLine(
+                "  ${DateFmt.full(p.createdAt)} · ${paymentLabel(p.paymentMethod, p.bankName)}" +
+                    (p.receiptNo?.let { " · $it" } ?: "") + ": ${Money.format(p.amount)}"
+            )
+        }
+        sb.appendLine("Total paid: ${Money.format(sale.amountPaid)}")
+    }
     if (!sale.isPaid) {
         sb.appendLine("DUE: ${Money.format(sale.dueAmount)}")
     } else {
@@ -391,7 +497,13 @@ private fun escapeHtml(s: String): String = s
     .replace(">", "&gt;")
 
 /** Builds a simple, printer-agnostic A4/full-page HTML invoice (see [com.openpos.app.util.A4Printer]). */
-private fun buildReceiptHtml(context: android.content.Context, businessName: String, sale: Sale, items: List<SaleItem>): String {
+private fun buildReceiptHtml(
+    context: android.content.Context,
+    businessName: String,
+    sale: Sale,
+    items: List<SaleItem>,
+    duePayments: List<DuePayment>
+): String {
     val businessAddress = SettingsPrefs.businessAddress(context)
     val businessPhone = SettingsPrefs.businessPhone(context)
     val extraCharges = ChargeCodec.decode(sale.extraChargesJson)
@@ -438,6 +550,18 @@ private fun buildReceiptHtml(context: android.content.Context, businessName: Str
 
     val extraRows = extraCharges.joinToString("") { charge ->
         "<tr><td colspan=\"3\" class=\"label\">${escapeHtml(charge.label)}</td><td class=\"num\">${Money.format(charge.amount)}</td></tr>"
+    }
+
+    val paidRows = if (duePayments.isEmpty()) {
+        "<tr><td class=\"label\">Paid</td><td class=\"num\">${Money.format(sale.amountPaid)}</td></tr>"
+    } else {
+        "<tr><td class=\"label\">Paid at sale (${escapeHtml(methodLabel)})</td><td class=\"num\">${Money.format(paidAtSale(sale, duePayments))}</td></tr>" +
+            duePayments.joinToString("") { p ->
+                val label = "Received ${DateFmt.day(p.createdAt)} (${paymentLabel(p.paymentMethod, p.bankName)})" +
+                    (p.receiptNo?.let { " $it" } ?: "")
+                "<tr><td class=\"label\">${escapeHtml(label)}</td><td class=\"num\">${Money.format(p.amount)}</td></tr>"
+            } +
+            "<tr><td class=\"label\"><strong>Total paid</strong></td><td class=\"num\"><strong>${Money.format(sale.amountPaid)}</strong></td></tr>"
     }
 
     val statusBanner = if (sale.isPaid) {
@@ -504,7 +628,7 @@ private fun buildReceiptHtml(context: android.content.Context, businessName: Str
             $extraRows
             ${if (sale.roundOffAdjustment != 0.0) "<tr><td class=\"label\">Round off</td><td class=\"num\">${Money.format(sale.roundOffAdjustment)}</td></tr>" else ""}
             <tr class="grand"><td class="label">TOTAL</td><td class="num">${Money.format(sale.total)}</td></tr>
-            <tr><td class="label">Paid</td><td class="num">${Money.format(sale.amountPaid)}</td></tr>
+            $paidRows
             ${if (sale.changeDue > 0) "<tr><td class=\"label\">Change</td><td class=\"num\">${Money.format(sale.changeDue)}</td></tr>" else ""}
             ${if (sale.refundedAmount > 0) "<tr><td class=\"label\">Refunded</td><td class=\"num\">-${Money.format(sale.refundedAmount)}</td></tr>" else ""}
           </table>
@@ -606,7 +730,7 @@ private fun RefundDialog(
  * own Bluetooth settings (requires BLUETOOTH_CONNECT on Android 12+).
  */
 @Composable
-private fun PrinterPickerDialog(
+internal fun PrinterPickerDialog(
     onDismiss: () -> Unit,
     onPrinterChosen: (String) -> Unit
 ) {

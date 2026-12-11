@@ -187,7 +187,51 @@ data class HeldOrder(
     val customerName: String? = null,
     val note: String? = null,
     val createdAt: Long,
-    val extraChargesJson: String? = null
+    val extraChargesJson: String? = null,
+    /**
+     * The saved [Customer] this order was held for, when one was picked
+     * (null for a free-typed name, or an order held before v7). Lets held
+     * orders be found by the customer's phone number, and keeps the link
+     * when the order is resumed and sold.
+     */
+    val customerId: Long? = null
+)
+
+/**
+ * One payment received against a credit / due sale after the sale was made.
+ * The sale's own [Sale.amountPaid] and [Sale.dueAmount] are still updated
+ * (the due list and reports read those); this row records when, how and by
+ * whom the money came in, so it can be listed on the bill and printed as a
+ * money receipt. Payments recorded before v7 have no row: they only show in
+ * the sale's [Sale.amountPaid].
+ */
+@Entity(
+    tableName = "due_payments",
+    foreignKeys = [
+        ForeignKey(
+            entity = Sale::class,
+            parentColumns = ["id"],
+            childColumns = ["saleId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index(value = ["saleId"])]
+)
+data class DuePayment(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val saleId: Long,
+    /** Money-receipt number printed on the receipt, e.g. "PAY-000012". */
+    val receiptNo: String? = null,
+    val amount: Double,
+    /** What was still due on the sale just before this payment. */
+    val dueBefore: Double,
+    val paymentMethod: String? = null,
+    /** Which bank, when [paymentMethod] is a bank transfer. */
+    val bankName: String? = null,
+    val note: String? = null,
+    val staffId: Long? = null,
+    val staffName: String? = null,
+    val createdAt: Long
 )
 
 @Entity(

@@ -24,7 +24,8 @@ reach a receipt printer you paired yourself).
   never prints; extra charges (labour, delivery, VAT, …) as a fixed amount or
   a % of the subtotal
 - **Hold orders** — park a cart with a label and customer, then resume it
-  later or delete it
+  later or delete it. Search held orders by label, customer name or phone
+  number, an item in the order, or the date, or filter by a date range
 - **Checkout** — order-level discount, an editable amount due with
   *Round to 5 / Round to 10 / Exact* (the round-off is recorded), customer,
   payment by cash (with change due), card, bank transfer (with quick-pick
@@ -44,6 +45,11 @@ reach a receipt printer you paired yourself).
 - View the receipt in the app, share it as text, print it on A4 / any printer,
   or print it on a Bluetooth thermal printer (58 mm or 80 mm, ESC/POS)
 - Optional amount in words, staff name, customer name and item notes
+- **Due payments on the bill** — every payment received later against a due
+  bill is listed on it (date, payment method, receipt number and who took
+  it), on screen and on the printed and shared copies, under "Paid at sale"
+  and above "Total paid". Tap one to reprint its money receipt. A due bill
+  has a *Receive due payment* button
 - **Refunds** — partial refunds by item, with an optional reason
 - **Sales history** (history icon on the Sell screen) — every past sale, tap
   through to its receipt. Search bills by invoice number, customer name, phone
@@ -81,11 +87,16 @@ reach a receipt printer you paired yourself).
 The first three live on one screen, under
 **Settings → Credit, payables & advance orders**:
 
-- **They owe us** — credit / due sales, with partial payments recorded
+- **They owe us** — credit / due sales. Receive a full or partial payment
+  with its method (cash, card, bank transfer with the bank, mobile payment,
+  other) and a note; a money receipt (bill total, paid before, received now,
+  balance due) opens straight away to print on the thermal printer, print on
+  A4 / save as PDF, or share. *Payments received* lists every due payment,
+  including ones that cleared a bill, to reprint its receipt
 - **We owe others** — payables to a supplier, landlord or another shop, with
   partial payments
-- **Advance orders** — take a deposit for stock that isn't in yet, share a
-  receipt for it, and mark it fulfilled
+- **Advance orders** — take a deposit for stock that isn't in yet, print an
+  advance receipt (thermal or A4) or share it, and mark the order fulfilled
 
 And on the **Expenses** tab:
 
@@ -95,8 +106,11 @@ And on the **Expenses** tab:
 
 - Today / 7 / 30 / 90 / 365 days, or a custom number of days (1–365)
 - Sales vs. expenses bar chart; sales, discounts, cost of goods, gross and net
-  profit; money received by payment method; advance payments received; amounts
-  still due; top 5 products
+  profit; top 5 products
+- **Transaction details** — money taken at the till by payment method (cash
+  net of change given back); due payments received in the period, one by
+  one, counted on the day the money came in (even for an older bill); advance
+  payments received; amounts still due
 - **Export** the period's sales as an Excel or Word file, optionally wrapped
   in a password-protected zip
 
@@ -111,9 +125,9 @@ And on the **Expenses** tab:
   bill layout, staff, backup) need an admin PIN
 - An admin can grant each cashier extra permissions: view reports; give
   discounts and change the amount due at checkout; process refunds; manage
-  credit / payables / advance orders; add, edit and duplicate products and
-  manage categories; restock inventory; correct stock counts; view and record
-  expenses. A change
+  credit / payables / advance orders (this also covers receiving a due payment
+  from a bill); add, edit and duplicate products and manage categories;
+  restock inventory; correct stock counts; view and record expenses. A change
   applies straight away, even to a cashier who is logged in
 - **Lockout protection** — turning the lock on asks for an admin PIN, and
   while it's on the last active admin can't be deleted, switched off or made
@@ -140,7 +154,8 @@ And on the **Expenses** tab:
   (staff name, customer name, address, phone, item notes, amount in words),
   small / medium / large text, and a reorderable header
 - **Backup & restore** — save everything in the app to a single .zip file you
-  choose where to keep: sales and refunds (with credit/due details), products,
+  choose where to keep: sales and refunds (with credit/due details and the
+  due payments received), products,
   categories and stock history, the product photos and shop logo themselves,
   customers, expenses, held orders, quotations, advance orders, payables,
   staff accounts, and every setting (currency, business details, bank list,
@@ -150,6 +165,11 @@ And on the **Expenses** tab:
   file, all at once (if anything fails, nothing is changed). Older .json
   backups still import. This is the only "sync" the app has — it's a file you
   move yourself, never a server
+- **Backup history** — Settings shows when the last backup was exported, and
+  *Backup history* lists every export and import made on this phone (newest
+  first, the last 50): when, the file name, what it held or restored, and any
+  error. The list stays on this phone: it isn't inside backups, and restoring
+  a backup doesn't change it
 
 ## What's not included (yet)
 
@@ -209,6 +229,7 @@ app/src/main/java/com/openpos/app/
     AppDatabase.kt   Database + migrations
     repository/      PosRepository — the single source of truth
     BackupManager.kt Backup .zip export/import (tables, settings, photos)
+    BackupHistory.kt This phone's log of backup exports and imports
     SettingsPrefs.kt Local preferences (currency, bill layout, theme, ...)
     Permissions.kt   Cashier permissions
     HeldOrderCodec.kt, ChargeCodec.kt   Small JSON codecs for held orders,
@@ -218,6 +239,7 @@ app/src/main/java/com/openpos/app/
     categories/      Category manager
     cart/            Cart + checkout + held orders + the shared CartViewModel
     sales/           Sales history + receipt + refunds + the Money screen
+                     (due payments, money receipts, advance orders)
     customers/       Customer list/detail + the customer search picker
     quotations/      Saved quotations
     inventory/       Stock view + restock + count correction + history
@@ -228,8 +250,8 @@ app/src/main/java/com/openpos/app/
     navigation/      Bottom nav + NavHost wiring
     common/          Shared pieces (search bar, permission gate, images)
     theme/           Material 3 theme
-  util/              Printing (ESC/POS, Bluetooth, A4), barcode scanner,
-                     report export, search, formatters
+  util/              Printing (ESC/POS, Bluetooth, A4, money receipts),
+                     barcode scanner, report export, search, formatters
   MainActivity.kt
   OpenPosApp.kt      Tiny manual DI container (repository + backup manager)
 ```

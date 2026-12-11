@@ -9,6 +9,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
+import com.openpos.app.data.BackupHistory
 import com.openpos.app.data.BackupManager
 import com.openpos.app.data.BackupManager.BackupPart
 import com.openpos.app.data.RecoveryCode
@@ -259,6 +264,13 @@ fun SettingsScreen(
     /** Non-null while a backup is being saved, read or restored: what to show next to the spinner. */
     var backupBusy by remember { mutableStateOf<String?>(null) }
     var pendingRestore by remember { mutableStateOf<Pair<Uri, BackupManager.Preview>?>(null) }
+    // This phone's log of exports and imports (see BackupHistory) — not a setting, so a restore keeps it.
+    var backupHistory by remember { mutableStateOf(BackupHistory.all(context)) }
+    var showBackupHistory by remember { mutableStateOf(false) }
+    fun logBackup(entry: BackupHistory.Entry) {
+        BackupHistory.add(context, entry)
+        backupHistory = BackupHistory.all(context)
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip")
@@ -268,14 +280,29 @@ fun SettingsScreen(
         if (uri != null && parts != null) {
             backupBusy = "Saving backup…"
             statusMessage = null
+            // Read before saving: a failed export deletes the file.
+            val fileName = BackupHistory.displayName(context, uri)
             scope.launch {
                 try {
                     val lines = app.backupManager.exportTo(context, uri, parts)
                     statusIsError = false
                     statusMessage = "Backup saved. It holds:\n" + lines.joinToString("\n") { "• $it" }
+                    logBackup(
+                        BackupHistory.Entry(
+                            kind = BackupHistory.EXPORT, at = System.currentTimeMillis(),
+                            fileName = fileName, success = true, lines = lines
+                        )
+                    )
                 } catch (e: Exception) {
                     statusIsError = true
                     statusMessage = "The backup could not be saved: ${e.message ?: e.javaClass.simpleName}"
+                    logBackup(
+                        BackupHistory.Entry(
+                            kind = BackupHistory.EXPORT, at = System.currentTimeMillis(),
+                            fileName = fileName, success = false,
+                            error = e.message ?: e.javaClass.simpleName
+                        )
+                    )
                 } finally {
                     backupBusy = null
                 }
@@ -295,6 +322,13 @@ fun SettingsScreen(
                 } catch (e: Exception) {
                     statusIsError = true
                     statusMessage = e.message ?: "Couldn't read that file."
+                    logBackup(
+                        BackupHistory.Entry(
+                            kind = BackupHistory.IMPORT, at = System.currentTimeMillis(),
+                            fileName = BackupHistory.displayName(context, uri), success = false,
+                            error = "Not restored: " + (e.message ?: "couldn't read that file.")
+                        )
+                    )
                 } finally {
                     backupBusy = null
                 }
@@ -771,6 +805,18 @@ fun SettingsScreen(
                         "phone and import that file to get everything back.",
                     style = MaterialTheme.typography.bodySmall
                 )
+                Spacer(Modifier.height(8.dp))
+                val lastExportAt = backupHistory.firstOrNull { it.isExport && it.ok }?.at
+                Text(
+                    if (lastExportAt != null) {
+                        "Last backup exported: ${DateFmt.full(lastExportAt)} (${daysAgoLabel(lastExportAt)})"
+                    } else {
+                        "No backup has been exported from this phone yet."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = if (lastExportAt == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                )
                 Spacer(Modifier.height(16.dp))
 
                 Button(
@@ -788,6 +834,15 @@ fun SettingsScreen(
                     enabled = backupBusy == null,
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Import backup file") }
+
+                Spacer(Modifier.height(4.dp))
+                TextButton(onClick = { showBackupHistory = true }) {
+                    Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (backupHistory.isEmpty()) "Backup history" else "Backup history (${backupHistory.size})"
+                    )
+                }
 
                 backupBusy?.let {
                     Spacer(Modifier.height(12.dp))
@@ -896,6 +951,17 @@ fun SettingsScreen(
         )
     }
 
+    if (showBackupHistory) {
+        BackupHistoryDialog(
+            entries = backupHistory,
+            onClear = {
+                BackupHistory.clear(context)
+                backupHistory = emptyList()
+            },
+            onDismiss = { showBackupHistory = false }
+        )
+    }
+
     pendingRestore?.let { (uri, preview) ->
         AlertDialog(
             onDismissRequest = { pendingRestore = null },
@@ -936,16 +1002,32 @@ fun SettingsScreen(
                     pendingRestore = null
                     backupBusy = "Restoring…"
                     statusMessage = null
+                    val fileName = BackupHistory.displayName(context, uri)
                     scope.launch {
                         try {
                             val lines = app.backupManager.restoreFrom(context, uri)
                             settingsVersion++
                             statusIsError = false
                             statusMessage = "Backup restored:\n" + lines.joinToString("\n") { "• $it" }
+                            logBackup(
+                                BackupHistory.Entry(
+                                    kind = BackupHistory.IMPORT, at = System.currentTimeMillis(),
+                                    fileName = fileName, success = true, lines = lines,
+                                    backupMadeAt = preview.exportedAt
+                                )
+                            )
                         } catch (e: Exception) {
                             statusIsError = true
                             statusMessage = "Restore failed, so nothing on this phone was replaced. " +
                                 (e.message ?: e.javaClass.simpleName)
+                            logBackup(
+                                BackupHistory.Entry(
+                                    kind = BackupHistory.IMPORT, at = System.currentTimeMillis(),
+                                    fileName = fileName, success = false,
+                                    error = "Restore failed, nothing was replaced. " + (e.message ?: e.javaClass.simpleName),
+                                    backupMadeAt = preview.exportedAt
+                                )
+                            )
                         } finally {
                             backupBusy = null
                         }
@@ -957,6 +1039,119 @@ fun SettingsScreen(
             }
         )
     }
+}
+
+/** "today", "yesterday", "5 days ago". */
+private fun daysAgoLabel(millis: Long): String {
+    val days = ((DateFmt.startOfDay() - DateFmt.startOfDay(millis)) / (24L * 60 * 60 * 1000)).toInt()
+    return when {
+        days <= 0 -> "today"
+        days == 1 -> "yesterday"
+        else -> "$days days ago"
+    }
+}
+
+/**
+ * Every backup export and import made on this phone, newest first: when,
+ * which file, what it held or restored, and any error. Lives outside the
+ * settings (see BackupHistory), so restoring a backup doesn't replace it.
+ */
+@Composable
+private fun BackupHistoryDialog(
+    entries: List<BackupHistory.Entry>,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var confirmClear by remember { mutableStateOf(false) }
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Clear backup history?") },
+            text = { Text("This only clears the list. No backup file and no shop data is deleted.") },
+            confirmButton = {
+                TextButton(onClick = { confirmClear = false; onClear() }) { Text("Clear") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClear = false }) { Text("Cancel") }
+            }
+        )
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Backup history") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (entries.isEmpty()) {
+                    Text("No backups exported or imported on this phone yet.")
+                }
+                entries.forEachIndexed { index, entry ->
+                    if (index > 0) HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    Row(verticalAlignment = Alignment.Top) {
+                        Icon(
+                            when {
+                                !entry.ok -> Icons.Default.ErrorOutline
+                                entry.isExport -> Icons.Default.FileUpload
+                                else -> Icons.Default.FileDownload
+                            },
+                            contentDescription = null,
+                            tint = if (entry.ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = 2.dp).size(20.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                when {
+                                    entry.isExport && entry.ok -> "Exported"
+                                    entry.isExport -> "Export failed"
+                                    entry.ok -> "Imported (restored)"
+                                    else -> "Import failed"
+                                },
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (entry.ok) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
+                            )
+                            entry.at?.let { Text(DateFmt.full(it), style = MaterialTheme.typography.bodySmall) }
+                            if (!entry.fileName.isNullOrBlank()) {
+                                Text(
+                                    entry.fileName,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            entry.backupMadeAt?.let {
+                                Text(
+                                    "Backup made ${DateFmt.full(it)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            entry.lines.orEmpty().forEach {
+                                Text("• $it", style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (!entry.error.isNullOrBlank()) {
+                                Text(entry.error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+                if (entries.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "Kept on this phone only (the last 50), and not changed by restoring a backup.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
+        dismissButton = {
+            if (entries.isNotEmpty()) {
+                TextButton(onClick = { confirmClear = true }) { Text("Clear history") }
+            }
+        }
+    )
 }
 
 @Composable

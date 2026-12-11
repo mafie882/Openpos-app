@@ -17,7 +17,8 @@ import com.openpos.app.ui.customers.CustomerNameField
 import com.openpos.app.util.Money
 import com.openpos.app.util.trimZeros
 
-private val paymentMethods = listOf("Cash", "Card", "Bank transfer", "Mobile payment", "Other")
+/** The payment methods offered at checkout, and when receiving a due payment later. */
+internal val paymentMethods = listOf("Cash", "Card", "Bank transfer", "Mobile payment", "Other")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

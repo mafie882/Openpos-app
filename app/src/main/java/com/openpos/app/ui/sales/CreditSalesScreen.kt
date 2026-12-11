@@ -8,12 +8,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Payments
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -23,6 +23,9 @@ import com.openpos.app.data.entity.Sale
 import com.openpos.app.ui.common.openPosApp
 import com.openpos.app.util.DateFmt
 import com.openpos.app.util.Money
+import com.openpos.app.util.MoneyReceipt
+import com.openpos.app.util.MoneyReceipts
+import com.openpos.app.util.paymentLabel
 import kotlinx.coroutines.launch
 
 /**
@@ -33,7 +36,12 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CreditSalesScreen(onBack: () -> Unit, onOpenReceipt: (Long) -> Unit) {
+fun CreditSalesScreen(
+    onBack: () -> Unit,
+    onOpenReceipt: (Long) -> Unit,
+    staffId: Long? = null,
+    staffName: String? = null
+) {
     var tab by remember { mutableStateOf(0) }
     val tabs = listOf("They owe us", "We owe others", "Advance orders")
 
@@ -54,7 +62,7 @@ fun CreditSalesScreen(onBack: () -> Unit, onOpenReceipt: (Long) -> Unit) {
                 }
             }
             when (tab) {
-                0 -> CreditSalesTab(onOpenReceipt)
+                0 -> CreditSalesTab(onOpenReceipt, staffId, staffName)
                 1 -> PayablesTab()
                 else -> AdvanceOrdersTab()
             }
@@ -63,50 +71,59 @@ fun CreditSalesScreen(onBack: () -> Unit, onOpenReceipt: (Long) -> Unit) {
 }
 
 @Composable
-private fun CreditSalesTab(onOpenReceipt: (Long) -> Unit) {
+private fun CreditSalesTab(onOpenReceipt: (Long) -> Unit, staffId: Long?, staffName: String?) {
     val app = openPosApp()
     val repository = app.repository
-    val scope = rememberCoroutineScope()
     val dueSales by repository.observeCreditSales().collectAsState(initial = emptyList())
-    var settlingSale by remember { mutableStateOf<Sale?>(null) }
+    var showReceived by rememberSaveable { mutableStateOf(false) }
+    var receivingFor by remember { mutableStateOf<Sale?>(null) }
+    var receiptToShow by remember { mutableStateOf<Pair<MoneyReceipt, String?>?>(null) }
 
     val totalDue = dueSales.sumOf { it.dueAmount }
 
-    settlingSale?.let { sale ->
-        var amountText by remember(sale.id) { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { settlingSale = null },
-            title = { Text("Record payment — ${sale.invoiceNo}") },
-            text = {
-                Column {
-                    Text("Currently due: ${Money.format(sale.dueAmount)}")
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = amountText,
-                        onValueChange = { amountText = it },
-                        label = { Text("Payment received") },
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val amount = amountText.toDoubleOrNull() ?: 0.0
-                    if (amount > 0) {
-                        scope.launch {
-                            repository.settlePayment(sale, amount)
-                            settlingSale = null
-                        }
-                    }
-                }) { Text("Save") }
-            },
-            dismissButton = {
-                TextButton(onClick = { settlingSale = null }) { Text("Cancel") }
+    receivingFor?.let { sale ->
+        ReceiveDuePaymentDialog(
+            sale = sale,
+            staffId = staffId,
+            staffName = staffName,
+            onDismiss = { receivingFor = null },
+            onReceived = { payment ->
+                receivingFor = null
+                receiptToShow = MoneyReceipts.duePayment(sale, payment) to "Payment saved"
             }
         )
     }
 
+    receiptToShow?.let { (receipt, heading) ->
+        MoneyReceiptDialog(receipt = receipt, heading = heading, onDismiss = { receiptToShow = null })
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(selected = !showReceived, onClick = { showReceived = false }, label = { Text("Still owed") })
+            FilterChip(selected = showReceived, onClick = { showReceived = true }, label = { Text("Payments received") })
+        }
+        if (showReceived) {
+            DuePaymentsReceivedList(
+                onOpenReceipt = onOpenReceipt,
+                onShowReceipt = { receiptToShow = it to null }
+            )
+        } else {
+            StillOwedList(dueSales, totalDue, onOpenReceipt, onReceive = { receivingFor = it })
+        }
+    }
+}
+
+@Composable
+private fun StillOwedList(
+    dueSales: List<Sale>,
+    totalDue: Double,
+    onOpenReceipt: (Long) -> Unit,
+    onReceive: (Sale) -> Unit
+) {
     Column(Modifier.fillMaxSize()) {
         if (dueSales.isNotEmpty()) {
             Surface(tonalElevation = 2.dp) {
@@ -139,8 +156,8 @@ private fun CreditSalesTab(onOpenReceipt: (Long) -> Unit) {
                         trailingContent = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(Money.format(sale.dueAmount), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
-                                IconButton(onClick = { settlingSale = sale }) {
-                                    Icon(Icons.Default.Payments, contentDescription = "Record payment")
+                                IconButton(onClick = { onReceive(sale) }) {
+                                    Icon(Icons.Default.Payments, contentDescription = "Receive payment")
                                 }
                             }
                         },
@@ -149,6 +166,77 @@ private fun CreditSalesTab(onOpenReceipt: (Long) -> Unit) {
                     HorizontalDivider()
                 }
             }
+        }
+    }
+}
+
+/**
+ * Every payment received against a due bill, newest first — including ones
+ * that cleared the bill, which no longer show under "Still owed". Tap a row
+ * to open the bill; the print icon reprints that payment's money receipt.
+ */
+@Composable
+private fun DuePaymentsReceivedList(
+    onOpenReceipt: (Long) -> Unit,
+    onShowReceipt: (MoneyReceipt) -> Unit
+) {
+    val repository = openPosApp().repository
+    val payments by remember { repository.observeDuePayments() }.collectAsState(initial = emptyList())
+    val sales by remember { repository.observeSales() }.collectAsState(initial = emptyList())
+    val salesById = remember(sales) { sales.associateBy { it.id } }
+
+    if (payments.isEmpty()) {
+        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            Text("No due payments received yet. Payments you record against a due bill are listed here.")
+        }
+        return
+    }
+    Surface(tonalElevation = 2.dp) {
+        Row(
+            Modifier.fillMaxWidth().padding(16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("${payments.size} payment(s) received", fontWeight = FontWeight.Medium)
+            Text(Money.format(payments.sumOf { it.amount }), fontWeight = FontWeight.Bold)
+        }
+    }
+    HorizontalDivider()
+    LazyColumn {
+        items(payments, key = { it.id }) { payment ->
+            val sale = salesById[payment.saleId]
+            ListItem(
+                headlineContent = {
+                    Text(
+                        listOfNotNull(payment.receiptNo, sale?.invoiceNo).joinToString(" · "),
+                        fontWeight = FontWeight.Medium
+                    )
+                },
+                supportingContent = {
+                    Column {
+                        Text(DateFmt.full(payment.createdAt))
+                        if (!sale?.customerName.isNullOrBlank()) Text("Customer: ${sale?.customerName}")
+                        Text(
+                            listOfNotNull(
+                                paymentLabel(payment.paymentMethod, payment.bankName),
+                                payment.staffName?.let { "by $it" }
+                            ).joinToString(" · ")
+                        )
+                        if (!payment.note.isNullOrBlank()) Text(payment.note)
+                    }
+                },
+                trailingContent = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(Money.format(payment.amount), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        if (sale != null) {
+                            IconButton(onClick = { onShowReceipt(MoneyReceipts.duePayment(sale, payment)) }) {
+                                Icon(Icons.Default.Print, contentDescription = "Print or share receipt")
+                            }
+                        }
+                    }
+                },
+                modifier = Modifier.clickable(enabled = sale != null) { onOpenReceipt(payment.saleId) }
+            )
+            HorizontalDivider()
         }
     }
 }
@@ -313,10 +401,14 @@ private fun PayablesTab() {
 private fun AdvanceOrdersTab() {
     val app = openPosApp()
     val repository = app.repository
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val orders by repository.observeAdvanceOrders().collectAsState(initial = emptyList())
     var showAddDialog by remember { mutableStateOf(false) }
+    var receiptToShow by remember { mutableStateOf<Pair<MoneyReceipt, String?>?>(null) }
+
+    receiptToShow?.let { (receipt, heading) ->
+        MoneyReceiptDialog(receipt = receipt, heading = heading, onDismiss = { receiptToShow = null })
+    }
 
     if (showAddDialog) {
         var customerName by remember { mutableStateOf("") }
@@ -367,17 +459,18 @@ private fun AdvanceOrdersTab() {
                     onClick = {
                         scope.launch {
                             val count = repository.rawDb().advanceOrderDao().getAll().size
-                            repository.saveAdvanceOrder(
-                                AdvanceOrder(
-                                    orderNo = "ADV-${(count + 1).toString().padStart(4, '0')}",
-                                    customerName = customerName.trim(),
-                                    itemsDescription = itemsDescription.trim(),
-                                    totalEstimate = totalText.toDoubleOrNull() ?: 0.0,
-                                    advanceAmount = advanceText.toDoubleOrNull() ?: 0.0,
-                                    note = note.trim().ifBlank { null }
-                                )
+                            val order = AdvanceOrder(
+                                orderNo = "ADV-${(count + 1).toString().padStart(4, '0')}",
+                                customerName = customerName.trim(),
+                                itemsDescription = itemsDescription.trim(),
+                                totalEstimate = totalText.toDoubleOrNull() ?: 0.0,
+                                advanceAmount = advanceText.toDoubleOrNull() ?: 0.0,
+                                note = note.trim().ifBlank { null }
                             )
+                            val id = repository.saveAdvanceOrder(order)
                             showAddDialog = false
+                            // Straight to its receipt, so it can be printed or shared for the customer.
+                            receiptToShow = MoneyReceipts.advanceOrder(order.copy(id = id)) to "Advance order saved"
                         }
                     }
                 ) { Text("Save") }
@@ -408,25 +501,8 @@ private fun AdvanceOrdersTab() {
                         },
                         trailingContent = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = {
-                                    val text = buildString {
-                                        appendLine("Advance order receipt")
-                                        appendLine(order.orderNo)
-                                        appendLine(DateFmt.full(order.createdAt))
-                                        appendLine("Customer: ${order.customerName}")
-                                        appendLine("Item(s): ${order.itemsDescription}")
-                                        if (order.totalEstimate > 0) appendLine("Estimated total: ${Money.format(order.totalEstimate)}")
-                                        appendLine("Advance received: ${Money.format(order.advanceAmount)}")
-                                        appendLine("Balance due: ${Money.format(balance)}")
-                                        if (!order.note.isNullOrBlank()) appendLine("Note: ${order.note}")
-                                    }
-                                    val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(android.content.Intent.EXTRA_TEXT, text)
-                                    }
-                                    context.startActivity(android.content.Intent.createChooser(intent, "Share advance receipt"))
-                                }) {
-                                    Icon(Icons.Default.Share, contentDescription = "Share receipt")
+                                IconButton(onClick = { receiptToShow = MoneyReceipts.advanceOrder(order) to null }) {
+                                    Icon(Icons.Default.Print, contentDescription = "Print or share receipt")
                                 }
                                 if (order.status == "PENDING") {
                                     TextButton(onClick = {

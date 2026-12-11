@@ -26,6 +26,9 @@ import com.openpos.app.util.ReportExport
 import kotlinx.coroutines.launch
 import java.io.File
 
+/** Due payments listed one by one under Transaction Details; the rest are summed in the total line. */
+private const val MAX_DUE_ROWS = 30
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReportsScreen() {
@@ -176,7 +179,9 @@ fun ReportsScreen() {
             Spacer(Modifier.height(24.dp))
             SummaryCard(summary)
 
-            if (summary.paymentBreakdown.isNotEmpty() || summary.outstandingDue > 0 || summary.totalAdvanceReceived > 0) {
+            if (summary.paymentBreakdown.isNotEmpty() || summary.outstandingDue > 0 ||
+                summary.totalAdvanceReceived > 0 || summary.dueCollections.isNotEmpty()
+            ) {
                 Spacer(Modifier.height(24.dp))
                 Text("Transaction Details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
@@ -187,6 +192,34 @@ fun ReportsScreen() {
                         }
                         if (summary.totalAdvanceReceived > 0) {
                             StatRow("Advance payments received", summary.totalAdvanceReceived)
+                        }
+                        if (summary.dueCollections.isNotEmpty()) {
+                            StatRow("Due payments received (${summary.dueCollections.size})", summary.totalDueCollected)
+                            summary.dueCollections.take(MAX_DUE_ROWS).forEach { c ->
+                                Row(
+                                    Modifier.fillMaxWidth().padding(start = 12.dp, top = 2.dp, bottom = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(c.title, style = MaterialTheme.typography.bodySmall)
+                                        Text(
+                                            c.detail,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Text(Money.format(c.amount), style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                            val more = summary.dueCollections.size - MAX_DUE_ROWS
+                            if (more > 0) {
+                                Text(
+                                    "…and $more more (Settings → Credit, payables & advance orders → Payments received)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 12.dp, top = 2.dp)
+                                )
+                            }
                         }
                         if (summary.outstandingDue > 0) {
                             HorizontalDivider(Modifier.padding(vertical = 6.dp))

@@ -9,6 +9,7 @@ import com.openpos.app.data.ChargeCodec
 import com.openpos.app.data.repository.PosRepository
 import com.openpos.app.util.DateFmt
 import com.openpos.app.util.Money
+import com.openpos.app.util.paymentLabel
 import kotlinx.coroutines.launch
 
 enum class ReportRange(val label: String, val days: Int) {
@@ -21,6 +22,9 @@ enum class ReportRange(val label: String, val days: Int) {
 
 data class DayPoint(val label: String, val sales: Double, val expenses: Double)
 
+/** One payment received during the period against a due bill (which may be from an earlier period). */
+data class DueCollection(val title: String, val detail: String, val amount: Double)
+
 data class ReportSummary(
     val totalSales: Double = 0.0,
     val totalCostOfGoods: Double = 0.0,
@@ -31,8 +35,16 @@ data class ReportSummary(
     val saleCount: Int = 0,
     val points: List<DayPoint> = emptyList(),
     val topProducts: List<Pair<String, Double>> = emptyList(),
-    /** How money actually came in during the period: "Cash", "Card", "Bank transfer (X Bank)", etc, each with the amount received. */
+    /**
+     * Money taken at the till for sales made in the period, by method: "Cash",
+     * "Card", "Bank transfer (X Bank)", … Cash is net of change given back.
+     * Due payments received later are NOT in here — they're in [dueCollections],
+     * counted in the period they came in.
+     */
     val paymentBreakdown: List<Pair<String, Double>> = emptyList(),
+    /** Payments received during the period against due bills, newest first. */
+    val dueCollections: List<DueCollection> = emptyList(),
+    val totalDueCollected: Double = 0.0,
     /** Total still owed by customers on sales made during this period (due/credit). */
     val outstandingDue: Double = 0.0,
     /** Advance payments received on new advance orders placed during this period. */
@@ -145,6 +157,12 @@ class ReportsViewModel(private val repository: PosRepository) : ViewModel() {
                 .sortedByDescending { it.second }
                 .take(5)
 
+            // Payments received later against due bills are counted when they
+            // came in (dueCollections), not under the sale's own method — so
+            // take them out of what each sale shows as paid at the till.
+            val allDuePayments = repository.allDuePayments()
+            val paidLaterBySale = allDuePayments.groupBy { it.saleId }
+                .mapValues { (_, list) -> list.sumOf { it.amount } }
             val paymentBreakdown = sales
                 .groupBy { sale ->
                     if (sale.paymentMethod == "Bank transfer" && !sale.bankName.isNullOrBlank()) {
@@ -153,9 +171,31 @@ class ReportsViewModel(private val repository: PosRepository) : ViewModel() {
                         sale.paymentMethod
                     }
                 }
-                .mapValues { (_, group) -> group.sumOf { it.amountPaid } }
+                .mapValues { (_, group) ->
+                    group.sumOf { sale ->
+                        (sale.amountPaid - sale.changeDue - (paidLaterBySale[sale.id] ?: 0.0)).coerceAtLeast(0.0)
+                    }
+                }
+                .filterValues { it > 0.0049 }
                 .toList()
                 .sortedByDescending { it.second }
+
+            val collectedInPeriod = allDuePayments
+                .filter { it.createdAt in from..to }
+                .sortedByDescending { it.createdAt }
+            val paidSales = collectedInPeriod.map { it.saleId }.distinct()
+                .mapNotNull { id -> repository.getSale(id) }
+                .associateBy { it.id }
+            val dueCollections = collectedInPeriod.map { payment ->
+                val sale = paidSales[payment.saleId]
+                DueCollection(
+                    title = listOfNotNull(sale?.invoiceNo, sale?.customerName?.takeIf { it.isNotBlank() })
+                        .joinToString(" · ").ifBlank { payment.receiptNo ?: "Due payment" },
+                    detail = DateFmt.full(payment.createdAt) + " · " +
+                        paymentLabel(payment.paymentMethod, payment.bankName),
+                    amount = payment.amount
+                )
+            }
 
             val outstandingDue = sales.sumOf { it.dueAmount }
             val advanceOrders = repository.rawDb().advanceOrderDao().getAll()
@@ -173,6 +213,8 @@ class ReportsViewModel(private val repository: PosRepository) : ViewModel() {
                 points = points,
                 topProducts = topProducts,
                 paymentBreakdown = paymentBreakdown,
+                dueCollections = dueCollections,
+                totalDueCollected = collectedInPeriod.sumOf { it.amount },
                 outstandingDue = outstandingDue,
                 totalAdvanceReceived = totalAdvanceReceived
             )

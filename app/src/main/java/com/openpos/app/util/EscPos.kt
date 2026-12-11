@@ -1,6 +1,7 @@
 package com.openpos.app.util
 
 import com.openpos.app.data.ChargeCodec
+import com.openpos.app.data.entity.DuePayment
 import com.openpos.app.data.entity.Sale
 import com.openpos.app.data.entity.SaleItem
 import java.io.ByteArrayOutputStream
@@ -59,7 +60,9 @@ object EscPos {
         showBusinessAddress: Boolean = true,
         showBusinessPhone: Boolean = true,
         fontSize: String = "MEDIUM",
-        fieldOrder: List<String> = com.openpos.app.data.SettingsPrefs.defaultBillFieldOrder
+        fieldOrder: List<String> = com.openpos.app.data.SettingsPrefs.defaultBillFieldOrder,
+        /** Payments received later against this bill, oldest first (see DuePayment). */
+        duePayments: List<DuePayment> = emptyList()
     ): ByteArray {
         val lineWidth = lineWidthFor(paperWidthMm)
         val out = ByteArrayOutputStream()
@@ -109,7 +112,18 @@ object EscPos {
         out.bold(false)
         if (showAmountInWords) out.line("(${NumberToWords.amountInWords(sale.total)})")
         val methodLabel = if (!sale.bankName.isNullOrBlank()) "${sale.paymentMethod}(${sale.bankName})" else sale.paymentMethod
-        out.line(totalRow("Paid ($methodLabel)", Money.format(sale.amountPaid), lineWidth))
+        if (duePayments.isEmpty()) {
+            out.line(totalRow("Paid ($methodLabel)", Money.format(sale.amountPaid), lineWidth))
+        } else {
+            val paidAtSale = (sale.amountPaid - duePayments.sumOf { it.amount }).coerceAtLeast(0.0)
+            out.line(totalRow("Paid at sale ($methodLabel)", Money.format(paidAtSale), lineWidth))
+            out.line("Due payments received:")
+            duePayments.forEach { p ->
+                out.line(totalRow("  ${DateFmt.day(p.createdAt)}", Money.format(p.amount), lineWidth))
+                out.line("    ${paymentLabel(p.paymentMethod, p.bankName)}" + (p.receiptNo?.let { " $it" } ?: ""))
+            }
+            out.line(totalRow("Total paid", Money.format(sale.amountPaid), lineWidth))
+        }
         if (sale.changeDue > 0) out.line(totalRow("Change", Money.format(sale.changeDue), lineWidth))
         if (sale.refundedAmount > 0) out.line(totalRow("Refunded", "-" + Money.format(sale.refundedAmount), lineWidth))
         if (!sale.isPaid) {
@@ -120,6 +134,77 @@ object EscPos {
             out.line("** PAID IN FULL **")
         }
 
+        out.align(true)
+        out.line()
+        out.line(footerMessage)
+        out.feedAndCut()
+        return out.toByteArray()
+    }
+
+    /** A money receipt (advance deposit, due payment) — see [MoneyReceipt]. */
+    fun buildMoneyReceipt(
+        storeName: String,
+        receipt: MoneyReceipt,
+        businessAddress: String? = null,
+        businessPhone: String? = null,
+        paperWidthMm: Int = 58,
+        footerMessage: String = "Thank you!",
+        showStaffName: Boolean = true,
+        showAmountInWords: Boolean = true,
+        showCustomerName: Boolean = true,
+        showBusinessAddress: Boolean = true,
+        showBusinessPhone: Boolean = true,
+        fontSize: String = "MEDIUM",
+        fieldOrder: List<String> = com.openpos.app.data.SettingsPrefs.defaultBillFieldOrder
+    ): ByteArray {
+        val lineWidth = lineWidthFor(paperWidthMm)
+        val out = ByteArrayOutputStream()
+        out.write(ESC); out.write('@'.code) // init
+
+        out.align(true)
+        out.bold(true)
+        if (fontSize == "LARGE") out.bigText(true)
+        out.line(storeName)
+        if (fontSize == "LARGE") out.bigText(false)
+        out.bold(false)
+        fieldOrder.forEach { key ->
+            when (key) {
+                "ADDRESS" -> if (showBusinessAddress && !businessAddress.isNullOrBlank()) out.line(businessAddress)
+                "PHONE" -> if (showBusinessPhone && !businessPhone.isNullOrBlank()) out.line(businessPhone)
+            }
+        }
+        out.line()
+        out.bold(true)
+        out.line(receipt.title)
+        out.bold(false)
+        out.line(receipt.number)
+        out.line(DateFmt.full(receipt.createdAt))
+        out.align(false)
+        fieldOrder.forEach { key ->
+            when (key) {
+                "CUSTOMER" -> if (showCustomerName && !receipt.customerName.isNullOrBlank()) out.line("Customer: ${receipt.customerName}")
+                "STAFF" -> if (showStaffName && !receipt.staffName.isNullOrBlank()) out.line("Received by: ${receipt.staffName}")
+            }
+        }
+        receipt.details.forEach { (label, value) -> out.line("$label: $value") }
+        out.line("-".repeat(lineWidth))
+        receipt.lines.forEach { line ->
+            if (line.bold) out.bold(true)
+            out.line(totalRow(line.label, Money.format(line.amount), lineWidth))
+            if (line.bold) out.bold(false)
+        }
+        out.line("-".repeat(lineWidth))
+        if (showAmountInWords) out.line("(${NumberToWords.amountInWords(receipt.amountReceived)})")
+        receipt.status?.let {
+            out.bold(true)
+            out.line(if (receipt.statusIsDue) it else "** $it **")
+            out.bold(false)
+        }
+        if (!receipt.note.isNullOrBlank()) out.line("Note: ${receipt.note}")
+
+        out.line()
+        out.line()
+        out.line("Received by: " + "_".repeat((lineWidth - 13).coerceAtLeast(4)))
         out.align(true)
         out.line()
         out.line(footerMessage)

@@ -31,9 +31,15 @@ on it.
 ## Data safety (the owner's real shop data lives in this DB)
 
 - A schema change means bumping `version` in `AppDatabase.kt` AND adding a
-  `Migration` (see `MIGRATION_5_6`; the version is currently 6).
+  `Migration` (see `MIGRATION_6_7`; the version is currently 7). A new
+  table's `CREATE TABLE` must match what Room generates for the entity,
+  or Room's schema check fails on first open.
   `fallbackToDestructiveMigration()` is a last resort only — it wipes every
   sale and product.
+- The unmerged `void-sale` branch ALSO claims version 7 (with void columns
+  on `sales`). Before merging it, move its migration to `MIGRATION_7_8` and
+  version 8. Two different schemas must never ship under one version: a
+  phone on one would fail Room's schema check on the other.
 - New columns must be nullable or have a default, and stay nullable in the
   entity: `BackupManager` serialises entities straight through Gson, which
   ignores Kotlin defaults when it restores an older backup.
@@ -42,6 +48,10 @@ on it.
   `PosRepository.replaceTables`; tables linked by a foreign key must share one
   part. A new stored file (like product photos) needs adding to the zip and to
   `PHOTO_ENTRY`. New `SettingsPrefs` keys are backed up automatically.
+- `BackupHistory` (the export/import log) lives in its own prefs file,
+  `openpos_backup_history`, on purpose: outside `SettingsPrefs` (a restore
+  replaces every setting) and outside backups (it describes this phone).
+  Don't move it into `SettingsPrefs`.
 - The PIN lock must never be on without an active admin: only an admin PIN
   opens Settings, the only place to turn the lock off, and the way out would
   be a reinstall that wipes the data. `lastAdminProblem` (Permissions.kt),
@@ -77,6 +87,20 @@ on it.
   Bangladesh, and the bank quick-pick chips are local banks plus bKash/Nagad.
 - Not in the UI, so don't claim them: void sale (`isVoided` is read but nothing
   sets it) and per-line discounts (the data model has the field, no screen sets it).
+- A payment against a due bill goes through `PosRepository.receiveDuePayment`,
+  which updates the sale AND writes a `DuePayment` row (receipt number,
+  method, staff). Don't change `Sale.amountPaid` / `dueAmount` any other way,
+  or the payment won't show on the bill or in reports. Payments recorded
+  before v7 have no row, so they only show inside "Paid".
+- Reports → Transaction details: the per-method lines are money taken at the
+  till for sales in the period (cash net of change, minus later due
+  payments); due payments are their own line, counted on the day received.
+- Money receipts (advance orders, due payments) are built from `MoneyReceipt`
+  (`util/MoneyReceipt.kt`) and printed with the bill layout settings; the
+  thermal version is `EscPos.buildMoneyReceipt`.
+- Held orders remember their customer via `customerId` (since v7), like
+  quotations, so they can be searched by phone; an older held order or a
+  free-typed name has no phone to search.
 - Stock-count correction (Inventory → *Count*) sets the counted quantity and
   logs the difference as an `Adjustment` stock movement, behind the
   `ADJUST_STOCK` permission (separate from `RESTOCK`, since a lower count can

@@ -9,14 +9,20 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.openpos.app.data.ChargeCodec
 import com.openpos.app.data.HeldOrderCodec
 import com.openpos.app.data.entity.HeldOrder
+import com.openpos.app.ui.common.HistorySearchBar
+import com.openpos.app.ui.common.HistorySearchState
 import com.openpos.app.ui.common.appViewModel
+import com.openpos.app.ui.common.openPosApp
 import com.openpos.app.util.Money
+import com.openpos.app.util.SearchUtil
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -25,6 +31,12 @@ import java.util.Locale
  * Orders parked mid-sale (e.g. to serve another customer) via the "Hold"
  * button on the Cart screen. Tapping one loads it back into the active
  * cart; nothing here touches the network or needs an account.
+ *
+ * The search box finds an order by its label, the customer's name or phone
+ * number, an item in it, its note, or the day it was held (same rules as
+ * the sales-history search: every typed word must match). Phone numbers
+ * only work for orders held for a saved customer since v7 — an older order,
+ * or a free-typed name, has no phone to search.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -34,9 +46,31 @@ fun HeldOrdersScreen(
     onResumed: () -> Unit
 ) {
     val vm = appViewModel { app -> HeldOrdersViewModel(app.repository) }
+    val repository = openPosApp().repository
     val heldOrders by vm.heldOrders.collectAsState()
+    val customers by remember { repository.observeCustomers() }.collectAsState(initial = emptyList())
+    val search = rememberSaveable(saver = HistorySearchState.Saver) { HistorySearchState() }
     var pendingResume by remember { mutableStateOf<HeldOrder?>(null) }
     val cartHasItems = cartViewModel.lines.value.isNotEmpty()
+
+    val customersById = remember(customers) { customers.associateBy { it.id } }
+    val summaries = remember(heldOrders) { heldOrders.associate { it.id to HeldSummary.of(it) } }
+    val query = search.query
+    val from = search.from
+    val to = search.to
+    val shown = remember(heldOrders, summaries, customersById, query, from, to) {
+        heldOrders.filter { order ->
+            val customer = order.customerId?.let { customersById[it] }
+            val itemNames = summaries[order.id]?.itemNames.orEmpty()
+            search.dateMatches(order.createdAt) &&
+                SearchUtil.matches(
+                    query = query,
+                    textFields = listOf(order.label, order.customerName, customer?.name, order.note) + itemNames,
+                    phone = customer?.phone,
+                    millis = order.createdAt
+                )
+        }
+    }
 
     pendingResume?.let { order ->
         AlertDialog(
@@ -65,44 +99,90 @@ fun HeldOrdersScreen(
             )
         }
     ) { padding ->
-        if (heldOrders.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Text("No orders on hold. Park a cart with the Hold button from the Cart screen.")
+        Column(Modifier.padding(padding)) {
+            if (heldOrders.isNotEmpty()) {
+                HistorySearchBar(
+                    state = search,
+                    placeholder = "Label, customer, phone, item or date"
+                )
             }
-        } else {
-            LazyColumn(Modifier.padding(padding)) {
-                items(heldOrders, key = { it.id }) { order ->
-                    val decoded = HeldOrderCodec.decode(order.linesJson)
-                    val lineCount = decoded.size
-                    val total = (decoded.sumOf { it.quantity * it.unitPrice } - order.orderDiscount)
-                        .coerceAtLeast(0.0)
-                    ListItem(
-                        headlineContent = { Text(order.label, fontWeight = FontWeight.Medium) },
-                        supportingContent = {
-                            Text(
-                                "$lineCount item(s) · ${formatTime(order.createdAt)}" +
-                                    (order.customerName?.let { " · $it" } ?: "")
-                            )
-                        },
-                        trailingContent = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(Money.format(total), fontWeight = FontWeight.Bold)
-                                IconButton(onClick = { vm.delete(order) }) {
-                                    Icon(Icons.Default.Delete, contentDescription = "Discard")
+            when {
+                heldOrders.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("No orders on hold. Park a cart with the Hold button from the Cart screen.")
+                }
+                shown.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("No held orders match your search.")
+                }
+                else -> {
+                    if (!search.isEmpty) {
+                        Text(
+                            "${shown.size} of ${heldOrders.size} held orders",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                    }
+                    LazyColumn {
+                        items(shown, key = { it.id }) { order ->
+                            val summary = summaries[order.id] ?: HeldSummary.of(order)
+                            val phone = order.customerId?.let { customersById[it] }?.phone
+                            ListItem(
+                                headlineContent = { Text(order.label, fontWeight = FontWeight.Medium) },
+                                supportingContent = {
+                                    Column {
+                                        Text("${summary.lineCount} item(s) · ${formatTime(order.createdAt)}")
+                                        val who = listOfNotNull(
+                                            order.customerName?.takeIf { it.isNotBlank() },
+                                            phone?.takeIf { it.isNotBlank() }
+                                        )
+                                        if (who.isNotEmpty()) Text(who.joinToString(" · "))
+                                        if (summary.itemNames.isNotEmpty()) {
+                                            Text(
+                                                summary.itemNames.joinToString(", "),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                },
+                                trailingContent = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(Money.format(summary.total), fontWeight = FontWeight.Bold)
+                                        IconButton(onClick = { vm.delete(order) }) {
+                                            Icon(Icons.Default.Delete, contentDescription = "Discard")
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.clickable {
+                                    if (cartHasItems) {
+                                        pendingResume = order
+                                    } else {
+                                        cartViewModel.resumeHeldOrder(order, onDone = onResumed)
+                                    }
                                 }
-                            }
-                        },
-                        modifier = Modifier.clickable {
-                            if (cartHasItems) {
-                                pendingResume = order
-                            } else {
-                                cartViewModel.resumeHeldOrder(order, onDone = onResumed)
-                            }
+                            )
+                            HorizontalDivider()
                         }
-                    )
-                    HorizontalDivider()
+                    }
                 }
             }
+        }
+    }
+}
+
+/** What a held order's list row shows, worked out once per order. */
+private class HeldSummary(val lineCount: Int, val itemNames: List<String>, val total: Double) {
+    companion object {
+        /** The total the cart will show once resumed: items, tax and extra charges, less the discount. */
+        fun of(order: HeldOrder): HeldSummary {
+            val lines = HeldOrderCodec.decode(order.linesJson)
+            val subTotal = lines.sumOf { it.quantity * it.unitPrice }
+            val tax = lines.sumOf { (it.quantity * it.unitPrice - it.lineDiscount) * (it.taxPercent / 100.0) }
+            val extra = ChargeCodec.decodeLines(order.extraChargesJson).sumOf { it.resolve(subTotal) }
+            val total = (subTotal - order.orderDiscount + tax + extra).coerceAtLeast(0.0)
+            return HeldSummary(lines.size, lines.map { it.name }, total)
         }
     }
 }

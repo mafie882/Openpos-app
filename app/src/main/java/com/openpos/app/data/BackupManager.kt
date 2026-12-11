@@ -47,7 +47,7 @@ class BackupManager(private val repository: PosRepository) {
      * file that holds only some parts can safely leave the rest alone.
      */
     enum class BackupPart(val label: String, val detail: String) {
-        SALES("Sales & bills", "Every bill with its items and refunds, incl. credit/due, bank transfer and round-off details"),
+        SALES("Sales & bills", "Every bill with its items, refunds and due payments received, incl. credit/due, bank transfer and round-off details"),
         PRODUCTS("Products & stock", "Products, categories, units, prices and the stock history"),
         PHOTOS("Product photos & shop logo", "The picture files themselves, so they come back on a new phone"),
         CUSTOMERS("Customers", "Names, phone numbers, emails and notes"),
@@ -82,6 +82,8 @@ class BackupManager(private val repository: PosRepository) {
         val heldOrders: List<HeldOrder>? = null,
         val refunds: List<Refund>? = null,
         val refundItems: List<RefundItem>? = null,
+        /** Payments received later against due bills. Null in files made before v7, which had none. */
+        val duePayments: List<DuePayment>? = null,
         val staff: List<StaffUser>? = null,
         val quotations: List<Quotation>? = null,
         val payables: List<Payable>? = null,
@@ -157,6 +159,7 @@ class BackupManager(private val repository: PosRepository) {
                 saleItems = if (has(BackupPart.SALES)) db.saleItemDao().getAll() else null,
                 refunds = if (has(BackupPart.SALES)) db.refundDao().getAll() else null,
                 refundItems = if (has(BackupPart.SALES)) db.refundItemDao().getAll() else null,
+                duePayments = if (has(BackupPart.SALES)) db.duePaymentDao().getAll() else null,
                 customers = if (has(BackupPart.CUSTOMERS)) db.customerDao().getAll() else null,
                 expenses = if (has(BackupPart.EXPENSES)) db.expenseDao().getAll() else null,
                 expenseCategories = if (has(BackupPart.EXPENSES)) db.expenseCategoryDao().getAll() else null,
@@ -276,6 +279,7 @@ class BackupManager(private val repository: PosRepository) {
                     saleItems = pick(BackupPart.SALES, data.saleItems),
                     refunds = pick(BackupPart.SALES, data.refunds),
                     refundItems = pick(BackupPart.SALES, data.refundItems),
+                    duePayments = pick(BackupPart.SALES, data.duePayments),
                     customers = pick(BackupPart.CUSTOMERS, data.customers),
                     expenses = pick(BackupPart.EXPENSES, data.expenses),
                     expenseCategories = pick(BackupPart.EXPENSES, data.expenseCategories),
@@ -416,7 +420,8 @@ class BackupManager(private val repository: PosRepository) {
         fun n(list: List<*>?) = NumberFormat.getIntegerInstance(Locale.US).format(list.orEmpty().size)
         return BackupPart.entries.filter { it in parts }.map { part ->
             when (part) {
-                BackupPart.SALES -> "Sales & bills: ${n(data.sales)} bills, ${n(data.refunds)} refunds"
+                BackupPart.SALES -> "Sales & bills: ${n(data.sales)} bills, ${n(data.refunds)} refunds, " +
+                    "${n(data.duePayments)} due payments"
                 BackupPart.PRODUCTS -> "Products & stock: ${n(data.products)} products, ${n(data.categories)} categories"
                 BackupPart.PHOTOS -> "Product photos & shop logo: ${n(data.files)} pictures"
                 BackupPart.CUSTOMERS -> "Customers: ${n(data.customers)}"
@@ -462,8 +467,12 @@ class BackupManager(private val repository: PosRepository) {
     }
 
     companion object {
-        /** 5 = zip with photos and settings. 4 and below = the older bare .json files. */
-        const val FORMAT_VERSION = 5
+        /**
+         * 6 = adds due payments (and held orders' customerId). 5 = zip with
+         * photos and settings. 4 and below = the older bare .json files.
+         * Any of them restores: a field a file lacks arrives as null.
+         */
+        const val FORMAT_VERSION = 6
         private const val JSON_ENTRY = "openpos-backup.json"
 
         /** Only these paths are ever written from a zip, so a crafted file can't touch anything else. */

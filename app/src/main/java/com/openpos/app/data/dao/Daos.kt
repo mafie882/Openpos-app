@@ -243,6 +243,30 @@ interface RefundItemDao {
 }
 
 @Dao
+interface DuePaymentDao {
+    @Query("SELECT * FROM due_payments WHERE saleId = :saleId ORDER BY createdAt ASC, id ASC")
+    suspend fun getForSale(saleId: Long): List<DuePayment>
+
+    @Query("SELECT * FROM due_payments ORDER BY createdAt DESC, id DESC")
+    fun observeAll(): Flow<List<DuePayment>>
+
+    @Query("SELECT * FROM due_payments WHERE createdAt BETWEEN :from AND :to ORDER BY createdAt DESC")
+    suspend fun getBetween(from: Long, to: Long): List<DuePayment>
+
+    @Query("SELECT * FROM due_payments")
+    suspend fun getAll(): List<DuePayment>
+
+    @Query("SELECT COUNT(*) FROM due_payments")
+    suspend fun count(): Int
+
+    @Insert
+    suspend fun insert(payment: DuePayment): Long
+
+    @Insert
+    suspend fun insertAll(payments: List<DuePayment>)
+}
+
+@Dao
 interface QuotationDao {
     @Query("SELECT * FROM quotations ORDER BY createdAt DESC")
     fun observeAll(): Flow<List<Quotation>>
