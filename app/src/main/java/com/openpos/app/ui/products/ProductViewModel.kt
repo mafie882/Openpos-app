@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.openpos.app.data.entity.Category
 import com.openpos.app.data.entity.Product
+import com.openpos.app.data.entity.StockMovement
 import com.openpos.app.data.repository.PosRepository
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -73,4 +74,8 @@ class ProductViewModel(private val repository: PosRepository) : ViewModel() {
     fun adjustStock(product: Product, newQty: Double, note: String?) {
         viewModelScope.launch { repository.adjustStock(product, newQty, note) }
     }
+
+    /** The latest 200 stock movements (sales, returns, restocks, corrections), newest first. */
+    val recentMovements: StateFlow<List<StockMovement>> = repository.observeRecentStockMovements()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 }

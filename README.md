@@ -70,6 +70,11 @@ reach a receipt printer you paired yourself).
   Sell screen)
 - **Inventory** — stock-on-hand per product, an *All stock* and a *Low stock*
   tab, and restock entries with a note that are logged as stock movements
+- **Correct a stock count** — *Count* on an Inventory row sets the quantity
+  actually on the shelf, with a reason (stock count, damaged, lost / stolen,
+  expired, other) and a note; the difference is logged as a stock movement
+- **Stock history** — the Inventory *History* tab lists the latest 200 stock
+  movements: sales, returns, restocks and count corrections
 
 ### Money
 
@@ -107,7 +112,8 @@ And on the **Expenses** tab:
 - An admin can grant each cashier extra permissions: view reports; give
   discounts and change the amount due at checkout; process refunds; manage
   credit / payables / advance orders; add, edit and duplicate products and
-  manage categories; restock inventory; view and record expenses. A change
+  manage categories; restock inventory; correct stock counts; view and record
+  expenses. A change
   applies straight away, even to a cashier who is logged in
 - **Lockout protection** — turning the lock on asks for an admin PIN, and
   while it's on the last active admin can't be deleted, switched off or made
@@ -155,8 +161,6 @@ built:
   internet access)
 - A "void sale" button (refunds are supported)
 - Per-line discounts in the cart (discounts are at order level)
-- A screen to correct a stock count directly (change stock by restocking or by
-  editing the product)
 
 The architecture (Room database + repository pattern) is set up so any of
 these can be added later without a rewrite.
@@ -216,7 +220,7 @@ app/src/main/java/com/openpos/app/
     sales/           Sales history + receipt + refunds + the Money screen
     customers/       Customer list/detail + the customer search picker
     quotations/      Saved quotations
-    inventory/       Stock view + restock
+    inventory/       Stock view + restock + count correction + history
     expenses/        Expense list + editor
     reports/         Charts, profit/loss and export
     staff/           PIN lock + staff accounts

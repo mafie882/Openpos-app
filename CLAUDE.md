@@ -76,8 +76,11 @@ on it.
 - The default currency symbol is ৳ (`SettingsPrefs`). The owner's shop is in
   Bangladesh, and the bank quick-pick chips are local banks plus bKash/Nagad.
 - Not in the UI, so don't claim them: void sale (`isVoided` is read but nothing
-  sets it), per-line discounts (the data model has the field, no screen sets it),
-  and a stock-count correction screen (`adjustStock` exists but no screen calls it).
+  sets it) and per-line discounts (the data model has the field, no screen sets it).
+- Stock-count correction (Inventory → *Count*) sets the counted quantity and
+  logs the difference as an `Adjustment` stock movement, behind the
+  `ADJUST_STOCK` permission (separate from `RESTOCK`, since a lower count can
+  hide missing stock).
 - Keep the README "Features" and "What's not included" sections in step with any
   feature change. The README's License section is the owner's own wording —
   leave it alone.

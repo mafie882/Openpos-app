@@ -16,6 +16,7 @@ object Permission {
     const val MANAGE_CREDIT_DUE = "MANAGE_CREDIT_DUE"
     const val MANAGE_PRODUCTS = "MANAGE_PRODUCTS"
     const val RESTOCK = "RESTOCK"
+    const val ADJUST_STOCK = "ADJUST_STOCK"
     const val MANAGE_EXPENSES = "MANAGE_EXPENSES"
 
     val all = listOf(
@@ -25,6 +26,7 @@ object Permission {
         MANAGE_CREDIT_DUE to "Manage credit, due, payables & advance orders",
         MANAGE_PRODUCTS to "Add, edit and duplicate products, and manage categories",
         RESTOCK to "Restock inventory",
+        ADJUST_STOCK to "Correct stock counts (after a count, or for damaged or lost stock)",
         MANAGE_EXPENSES to "View and record expenses"
     )
 }
