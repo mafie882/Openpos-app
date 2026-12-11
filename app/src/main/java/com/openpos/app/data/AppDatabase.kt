@@ -25,9 +25,10 @@ import com.openpos.app.data.entity.*
         StaffUser::class,
         Quotation::class,
         Payable::class,
-        AdvanceOrder::class
+        AdvanceOrder::class,
+        DuePayment::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -46,6 +47,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun quotationDao(): QuotationDao
     abstract fun payableDao(): PayableDao
     abstract fun advanceOrderDao(): AdvanceOrderDao
+    abstract fun duePaymentDao(): DuePaymentDao
 
     companion object {
         @Volatile private var INSTANCE: AppDatabase? = null
@@ -61,6 +63,36 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v6 -> v7: payments received later against a due sale get their own
+         * table (when, how much, which method, by whom), and held orders
+         * remember which saved customer they were held for. A new table and a
+         * nullable column, so every existing sale, held order and all other
+         * data is kept as-is. The SQL matches what Room generates for
+         * [DuePayment], so Room's schema check passes after the migration.
+         */
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `due_payments` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`saleId` INTEGER NOT NULL, " +
+                        "`receiptNo` TEXT, " +
+                        "`amount` REAL NOT NULL, " +
+                        "`dueBefore` REAL NOT NULL, " +
+                        "`paymentMethod` TEXT, " +
+                        "`bankName` TEXT, " +
+                        "`note` TEXT, " +
+                        "`staffId` INTEGER, " +
+                        "`staffName` TEXT, " +
+                        "`createdAt` INTEGER NOT NULL, " +
+                        "FOREIGN KEY(`saleId`) REFERENCES `sales`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_due_payments_saleId` ON `due_payments` (`saleId`)")
+                db.execSQL("ALTER TABLE held_orders ADD COLUMN customerId INTEGER")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -71,7 +103,7 @@ abstract class AppDatabase : RoomDatabase() {
                     // Real migrations first, so a normal update keeps the
                     // shop's data. Only a database older than any migration
                     // listed here falls back to being recreated.
-                    .addMigrations(MIGRATION_5_6)
+                    .addMigrations(MIGRATION_5_6, MIGRATION_6_7)
                     .fallbackToDestructiveMigration()
                     .build().also { INSTANCE = it }
             }

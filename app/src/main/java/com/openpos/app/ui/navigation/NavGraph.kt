@@ -232,7 +232,9 @@ fun OpenPosNavGraph() {
                 RequiresPermission(cartViewModel, Permission.MANAGE_CREDIT_DUE) {
                     CreditSalesScreen(
                         onBack = { navController.popBackStack() },
-                        onOpenReceipt = { id -> navController.navigate(Screen.Receipt.create(id)) }
+                        onOpenReceipt = { id -> navController.navigate(Screen.Receipt.create(id)) },
+                        staffId = cartViewModel.loggedInStaffId,
+                        staffName = cartViewModel.loggedInStaffName
                     )
                 }
             }
