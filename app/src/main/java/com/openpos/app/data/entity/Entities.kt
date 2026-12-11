@@ -87,7 +87,13 @@ data class Sale(
     /** How much of [total] is still owed (0 for a fully paid sale). */
     val dueAmount: Double = 0.0,
     /** Convenience flag: true once [dueAmount] reaches 0. A "credit sale" is one where this started false. */
-    val isPaid: Boolean = true
+    val isPaid: Boolean = true,
+    /** When the sale was voided (see PosRepository.voidSale); null while [isVoided] is false. */
+    val voidedAt: Long? = null,
+    /** Why it was voided, as typed by staff. */
+    val voidReason: String? = null,
+    /** The staff account that voided it; null when the PIN lock was off. */
+    val voidedBy: String? = null
 )
 
 @Entity(

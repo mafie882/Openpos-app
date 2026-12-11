@@ -27,7 +27,7 @@ import com.openpos.app.data.entity.*
         Payable::class,
         AdvanceOrder::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -61,6 +61,19 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v6 -> v7: a voided sale records when, why and by whom. Three
+         * nullable columns, so every existing sale is kept as-is (none of
+         * them was ever voided — nothing could set isVoided before v7).
+         */
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE sales ADD COLUMN voidedAt INTEGER")
+                db.execSQL("ALTER TABLE sales ADD COLUMN voidReason TEXT")
+                db.execSQL("ALTER TABLE sales ADD COLUMN voidedBy TEXT")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -71,7 +84,7 @@ abstract class AppDatabase : RoomDatabase() {
                     // Real migrations first, so a normal update keeps the
                     // shop's data. Only a database older than any migration
                     // listed here falls back to being recreated.
-                    .addMigrations(MIGRATION_5_6)
+                    .addMigrations(MIGRATION_5_6, MIGRATION_6_7)
                     .fallbackToDestructiveMigration()
                     .build().also { INSTANCE = it }
             }

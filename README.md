@@ -45,6 +45,12 @@ reach a receipt printer you paired yourself).
   or print it on a Bluetooth thermal printer (58 mm or 80 mm, ESC/POS)
 - Optional amount in words, staff name, customer name and item notes
 - **Refunds** — partial refunds by item, with an optional reason
+- **Void sale** — cancel a whole bill from its receipt (⋮ → *Void sale*), with
+  a required reason. Whatever wasn't already refunded goes back into stock,
+  and the sale drops out of reports, dues and the customer's total. The bill
+  stays in sales history marked VOID (type "void" in the search to find
+  them), and shows, shares and prints with a VOID mark, the reason, when and
+  by whom
 - **Sales history** (history icon on the Sell screen) — every past sale, tap
   through to its receipt. Search bills by invoice number, customer name, phone
   number or date, or filter by a date range. Saved quotations can be searched
@@ -110,11 +116,11 @@ And on the **Expenses** tab:
   bills and see stock levels. The admin areas of Settings (business details,
   bill layout, staff, backup) need an admin PIN
 - An admin can grant each cashier extra permissions: view reports; give
-  discounts and change the amount due at checkout; process refunds; manage
+  discounts and change the amount due at checkout; process refunds; void
+  sales; manage
   credit / payables / advance orders; add, edit and duplicate products and
   manage categories; restock inventory; correct stock counts; view and record
-  expenses. A change
-  applies straight away, even to a cashier who is logged in
+  expenses. A change applies straight away, even to a cashier who is logged in
 - **Lockout protection** — turning the lock on asks for an admin PIN, and
   while it's on the last active admin can't be deleted, switched off or made
   a cashier. If the lock is ever found on with no active admin (after a
@@ -159,7 +165,6 @@ built:
 - Multi-store support
 - Cloud sync, online ordering, or email / SMS (on purpose — the app has no
   internet access)
-- A "void sale" button (refunds are supported)
 - Per-line discounts in the cart (discounts are at order level)
 
 The architecture (Room database + repository pattern) is set up so any of
@@ -217,7 +222,7 @@ app/src/main/java/com/openpos/app/
     products/        Sell screen + product editor (incl. duplicate)
     categories/      Category manager
     cart/            Cart + checkout + held orders + the shared CartViewModel
-    sales/           Sales history + receipt + refunds + the Money screen
+    sales/           Sales history + receipt + refunds + void + the Money screen
     customers/       Customer list/detail + the customer search picker
     quotations/      Saved quotations
     inventory/       Stock view + restock + count correction + history

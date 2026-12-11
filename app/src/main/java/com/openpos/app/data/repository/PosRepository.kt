@@ -364,6 +364,53 @@ class PosRepository(private val db: AppDatabase) {
         return refundId
     }
 
+    /**
+     * Cancels a whole sale, e.g. one rung up by mistake. Puts back on the
+     * shelf whatever wasn't already refunded (logged as "Void" stock
+     * movements) and marks the sale voided with when, why and by whom.
+     *
+     * The sale and its lines are kept, so the bill still shows in sales
+     * history marked VOID; every money figure skips it (reports, dues, the
+     * customer's total — they all filter on [Sale.isVoided]). Runs as one
+     * transaction, and does nothing if the sale is gone or already voided,
+     * so a double tap can't put stock back twice. Returns true if it voided.
+     */
+    suspend fun voidSale(saleId: Long, reason: String, voidedBy: String?): Boolean = db.withTransaction {
+        val sale = db.saleDao().getById(saleId)
+        if (sale == null || sale.isVoided) return@withTransaction false
+        val now = System.currentTimeMillis()
+
+        for (item in db.saleItemDao().getForSale(sale.id)) {
+            val productId = item.productId ?: continue
+            val alreadyBack = db.refundItemDao().getForSaleItem(item.id).sumOf { it.quantity }
+            val qty = item.quantity - alreadyBack
+            if (qty <= 0.0) continue
+            val product = db.productDao().getById(productId) ?: continue
+            if (!product.trackStock) continue
+            db.productDao().adjustStock(productId, qty)
+            db.stockMovementDao().insert(
+                StockMovement(
+                    productId = productId,
+                    productName = product.name,
+                    changeQty = qty,
+                    reason = "Void",
+                    note = "Void of ${sale.invoiceNo}",
+                    createdAt = now
+                )
+            )
+        }
+
+        db.saleDao().update(
+            sale.copy(
+                isVoided = true,
+                voidedAt = now,
+                voidReason = reason,
+                voidedBy = voidedBy
+            )
+        )
+        true
+    }
+
     // ---- Staff (local PIN accounts only — never an internet login) ----
     fun observeStaff(): Flow<List<StaffUser>> = db.staffUserDao().observeAll()
     suspend fun allStaff() = db.staffUserDao().getAll()

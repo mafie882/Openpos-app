@@ -33,4 +33,12 @@ class SalesViewModel(private val repository: PosRepository) : ViewModel() {
             onDone()
         }
     }
+
+    /** Voids the whole sale (see PosRepository.voidSale), then calls [onDone]. */
+    fun voidSale(sale: Sale, reason: String, voidedBy: String?, onDone: () -> Unit) {
+        viewModelScope.launch {
+            repository.voidSale(sale.id, reason, voidedBy)
+            onDone()
+        }
+    }
 }

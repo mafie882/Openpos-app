@@ -71,6 +71,13 @@ object EscPos {
         out.line(storeName)
         if (fontSize == "LARGE") out.bigText(false)
         out.bold(false)
+        if (sale.isVoided) {
+            out.bold(true)
+            out.line("*** VOID ***")
+            out.bold(false)
+            sale.voidedAt?.let { out.line("Voided ${DateFmt.full(it)}") }
+            if (!sale.voidReason.isNullOrBlank()) out.line("Reason: ${sale.voidReason}")
+        }
         out.line(sale.invoiceNo)
         out.line(DateFmt.full(sale.createdAt))
         fieldOrder.forEach { key ->
@@ -112,7 +119,11 @@ object EscPos {
         out.line(totalRow("Paid ($methodLabel)", Money.format(sale.amountPaid), lineWidth))
         if (sale.changeDue > 0) out.line(totalRow("Change", Money.format(sale.changeDue), lineWidth))
         if (sale.refundedAmount > 0) out.line(totalRow("Refunded", "-" + Money.format(sale.refundedAmount), lineWidth))
-        if (!sale.isPaid) {
+        if (sale.isVoided) {
+            out.bold(true)
+            out.line("*** VOID ***")
+            out.bold(false)
+        } else if (!sale.isPaid) {
             out.bold(true)
             out.line(totalRow("DUE", Money.format(sale.dueAmount), lineWidth))
             out.bold(false)

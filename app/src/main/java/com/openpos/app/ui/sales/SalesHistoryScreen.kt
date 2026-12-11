@@ -9,7 +9,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.openpos.app.ui.common.HistorySearchBar
 import com.openpos.app.ui.common.HistorySearchState
@@ -36,7 +38,8 @@ fun SalesHistoryScreen(onOpenReceipt: (Long) -> Unit) {
             search.dateMatches(sale.createdAt) &&
                 SearchUtil.matches(
                     query = query,
-                    textFields = listOf(sale.invoiceNo, sale.customerName, customer?.name),
+                    // "void" finds voided bills.
+                    textFields = listOf(sale.invoiceNo, sale.customerName, customer?.name, if (sale.isVoided) "void" else null),
                     phone = customer?.phone,
                     millis = sale.createdAt
                 )
@@ -82,12 +85,26 @@ fun SalesHistoryScreen(onOpenReceipt: (Long) -> Unit) {
                                         if (who.isNotEmpty()) Text(who.joinToString(" · "))
                                         val extras = listOfNotNull(
                                             sale.staffName?.let { "Sold by $it" },
-                                            if (!sale.isPaid) "Due: ${Money.format(sale.dueAmount)}" else null
+                                            if (!sale.isPaid && !sale.isVoided) "Due: ${Money.format(sale.dueAmount)}" else null
                                         )
                                         if (extras.isNotEmpty()) Text(extras.joinToString(" · "))
+                                        if (sale.isVoided) {
+                                            Text(
+                                                "VOID" + (sale.voidReason?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
+                                                color = MaterialTheme.colorScheme.error,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        }
                                     }
                                 },
-                                trailingContent = { Text(Money.format(sale.total), fontWeight = FontWeight.Bold) },
+                                trailingContent = {
+                                    Text(
+                                        Money.format(sale.total),
+                                        fontWeight = FontWeight.Bold,
+                                        textDecoration = if (sale.isVoided) TextDecoration.LineThrough else null,
+                                        color = if (sale.isVoided) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified
+                                    )
+                                },
                                 modifier = Modifier.clickable { onOpenReceipt(sale.id) }
                             )
                             HorizontalDivider()

@@ -31,7 +31,7 @@ on it.
 ## Data safety (the owner's real shop data lives in this DB)
 
 - A schema change means bumping `version` in `AppDatabase.kt` AND adding a
-  `Migration` (see `MIGRATION_5_6`; the version is currently 6).
+  `Migration` (see `MIGRATION_6_7`; the version is currently 7).
   `fallbackToDestructiveMigration()` is a last resort only — it wipes every
   sale and product.
 - New columns must be nullable or have a default, and stay nullable in the
@@ -75,8 +75,13 @@ on it.
   owner. Change it if the owner asks.
 - The default currency symbol is ৳ (`SettingsPrefs`). The owner's shop is in
   Bangladesh, and the bank quick-pick chips are local banks plus bKash/Nagad.
-- Not in the UI, so don't claim them: void sale (`isVoided` is read but nothing
-  sets it) and per-line discounts (the data model has the field, no screen sets it).
+- Not in the UI, so don't claim it: per-line discounts (the data model has
+  the field, no screen sets it).
+- Void sale (`PosRepository.voidSale`, receipt ⋮ menu, `VOID_SALES`
+  permission) keeps the sale and its lines, sets `isVoided` plus
+  `voidedAt` / `voidReason` / `voidedBy`, and puts back only stock not already
+  refunded. Anything that sums sale money must skip `isVoided` sales
+  (`SaleDao.getBetween` and `observeDue` already do). The reason is required.
 - Stock-count correction (Inventory → *Count*) sets the counted quantity and
   logs the difference as an `Adjustment` stock movement, behind the
   `ADJUST_STOCK` permission (separate from `RESTOCK`, since a lower count can

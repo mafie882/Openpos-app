@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Undo
@@ -47,6 +48,8 @@ fun ReceiptScreen(saleId: Long, cartViewModel: com.openpos.app.ui.cart.CartViewM
     var showRefundDialog by remember { mutableStateOf(false) }
     var showPrintMethodDialog by remember { mutableStateOf(false) }
     var showPrinterPicker by remember { mutableStateOf(false) }
+    var showVoidDialog by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
     var refreshTrigger by remember { mutableStateOf(0) }
 
     LaunchedEffect(saleId, refreshTrigger) {
@@ -64,6 +67,21 @@ fun ReceiptScreen(saleId: Long, cartViewModel: com.openpos.app.ui.cart.CartViewM
                 onConfirm = { lines, note ->
                     vm.refund(s, lines, note) {
                         showRefundDialog = false
+                        refreshTrigger++
+                    }
+                }
+            )
+        }
+    }
+
+    if (showVoidDialog) {
+        sale?.let { s ->
+            VoidSaleDialog(
+                sale = s,
+                onDismiss = { showVoidDialog = false },
+                onConfirm = { reason ->
+                    vm.voidSale(s, reason, cartViewModel?.loggedInStaffName) {
+                        showVoidDialog = false
                         refreshTrigger++
                     }
                 }
@@ -147,10 +165,29 @@ fun ReceiptScreen(saleId: Long, cartViewModel: com.openpos.app.ui.cart.CartViewM
                         Icon(Icons.Default.Print, contentDescription = "Print receipt")
                     }
                     val canProcessRefunds = cartViewModel?.can(com.openpos.app.data.Permission.PROCESS_REFUNDS) ?: true
-                    val canRefund = canProcessRefunds && (sale?.let { it.refundedAmount < it.total } ?: false)
+                    val canRefund = canProcessRefunds &&
+                        (sale?.let { !it.isVoided && it.refundedAmount < it.total } ?: false)
                     if (canRefund) {
                         IconButton(onClick = { showRefundDialog = true }) {
                             Icon(Icons.Default.Undo, contentDescription = "Refund")
+                        }
+                    }
+                    val canVoid = (cartViewModel?.can(com.openpos.app.data.Permission.VOID_SALES) ?: true) &&
+                        sale?.isVoided == false
+                    if (canVoid) {
+                        Box {
+                            IconButton(onClick = { menuOpen = true }) {
+                                Icon(Icons.Default.MoreVert, contentDescription = "More")
+                            }
+                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Void sale…") },
+                                    onClick = {
+                                        menuOpen = false
+                                        showVoidDialog = true
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -217,6 +254,33 @@ fun ReceiptScreen(saleId: Long, cartViewModel: com.openpos.app.ui.cart.CartViewM
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides scaledDensity) {
         LazyColumn(Modifier.padding(padding).padding(16.dp)) {
             item {
+                if (s.isVoided) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(
+                                "VOID — this sale was cancelled",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            Text(
+                                voidDetails(s),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            Text(
+                                "Its stock was put back, and it isn't counted in reports, dues or the customer's total.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
                 if (!logoPath.isNullOrBlank()) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         LocalProductImage(logoPath, modifier = Modifier.size(72.dp))
@@ -294,7 +358,15 @@ fun ReceiptScreen(saleId: Long, cartViewModel: com.openpos.app.ui.cart.CartViewM
                 ReceiptTotalRow("Paid ($methodLabel)", s.amountPaid)
                 if (s.changeDue > 0) ReceiptTotalRow("Change", s.changeDue)
                 if (s.refundedAmount > 0) ReceiptTotalRow("Refunded", -s.refundedAmount)
-                if (!s.isPaid) {
+                if (s.isVoided) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "VOID",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                } else if (!s.isPaid) {
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "DUE: ${Money.format(s.dueAmount)}",
@@ -352,6 +424,11 @@ private fun buildReceiptText(context: android.content.Context, sale: Sale, items
         if (addressBeforePhone) { addressLine(); phoneLine() } else { phoneLine(); addressLine() }
         sb.appendLine()
     }
+    if (sale.isVoided) {
+        sb.appendLine("*** VOID ***")
+        sb.appendLine(voidDetails(sale))
+        sb.appendLine()
+    }
     sb.appendLine(sale.invoiceNo)
     sb.appendLine(DateFmt.full(sale.createdAt))
     val customerLine = { if (showCustomerName && !sale.customerName.isNullOrBlank()) sb.appendLine("Customer: ${sale.customerName}") }
@@ -376,7 +453,9 @@ private fun buildReceiptText(context: android.content.Context, sale: Sale, items
     if (showAmountInWords) sb.appendLine("In words: ${NumberToWords.amountInWords(sale.total)}")
     val methodLabel = if (!sale.bankName.isNullOrBlank()) "${sale.paymentMethod} (${sale.bankName})" else sale.paymentMethod
     sb.appendLine("Paid ($methodLabel): ${Money.format(sale.amountPaid)}")
-    if (!sale.isPaid) {
+    if (sale.isVoided) {
+        sb.appendLine("VOID")
+    } else if (!sale.isPaid) {
         sb.appendLine("DUE: ${Money.format(sale.dueAmount)}")
     } else {
         sb.appendLine("PAID IN FULL")
@@ -440,7 +519,9 @@ private fun buildReceiptHtml(context: android.content.Context, businessName: Str
         "<tr><td colspan=\"3\" class=\"label\">${escapeHtml(charge.label)}</td><td class=\"num\">${Money.format(charge.amount)}</td></tr>"
     }
 
-    val statusBanner = if (sale.isPaid) {
+    val statusBanner = if (sale.isVoided) {
+        "<div class=\"status due\">VOID</div>"
+    } else if (sale.isPaid) {
         "<div class=\"status paid\">PAID IN FULL</div>"
     } else {
         "<div class=\"status due\">DUE: ${Money.format(sale.dueAmount)}</div>"
@@ -472,9 +553,12 @@ private fun buildReceiptHtml(context: android.content.Context, businessName: Str
           .status.due { color: #c62828; }
           .footer { text-align: center; margin-top: 32px; color: #555; font-size: 13px; }
           .logo { display: block; max-width: 120px; max-height: 120px; margin: 0 auto 8px auto; }
+          .void { border: 3px solid #c62828; color: #c62828; text-align: center; padding: 8px; margin-bottom: 16px; }
+          .void strong { font-size: 22px; letter-spacing: 4px; }
         </style>
         </head>
         <body>
+          ${if (sale.isVoided) "<div class=\"void\"><strong>VOID</strong><div>${escapeHtml(voidDetails(sale))}</div></div>" else ""}
           <div class="header">
             ${if (logoDataUri != null) "<img class=\"logo\" src=\"$logoDataUri\" />" else ""}
             ${if (businessName.isNotBlank()) "<h1>${escapeHtml(businessName)}</h1>" else ""}
@@ -514,6 +598,81 @@ private fun buildReceiptHtml(context: android.content.Context, businessName: Str
         </body>
         </html>
     """.trimIndent()
+}
+
+/** "Voided 11 Dec 2026, 09:15 AM by Rahim · Reason: wrong items", for a voided sale. */
+internal fun voidDetails(sale: Sale): String {
+    val whenBy = buildString {
+        append("Voided")
+        sale.voidedAt?.let { append(" ${DateFmt.full(it)}") }
+        if (!sale.voidedBy.isNullOrBlank()) append(" by ${sale.voidedBy}")
+    }
+    return if (sale.voidReason.isNullOrBlank()) whenBy else "$whenBy · Reason: ${sale.voidReason}"
+}
+
+/**
+ * Confirms voiding a whole sale, with a required reason. Says what the
+ * customer should get back: what the shop kept from them, less anything
+ * already refunded.
+ */
+@Composable
+private fun VoidSaleDialog(
+    sale: Sale,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var reason by remember { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+    val kept = (sale.amountPaid - sale.changeDue - sale.refundedAmount).coerceAtLeast(0.0)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Void ${sale.invoiceNo}?") },
+        text = {
+            Column {
+                Text(
+                    "This cancels the whole sale. Its stock goes back on the shelf, and it no longer " +
+                        "counts in reports, dues or the customer's total. The bill stays in sales " +
+                        "history marked VOID. This can't be undone.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                if (sale.refundedAmount > 0) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Already refunded: ${Money.format(sale.refundedAmount)} (that stock is already back).",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    if (kept > 0) "Give the customer back ${Money.format(kept)}."
+                    else "No money was taken for this sale, so there's nothing to give back.",
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = reason,
+                    onValueChange = { reason = it },
+                    label = { Text("Reason (required)") },
+                    placeholder = { Text("e.g. wrong items rung up") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = reason.isNotBlank() && !saving,
+                onClick = {
+                    saving = true
+                    onConfirm(reason.trim())
+                },
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+            ) { Text("Void sale") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }
 
 /**

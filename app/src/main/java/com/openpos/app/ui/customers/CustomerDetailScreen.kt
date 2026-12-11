@@ -50,7 +50,8 @@ fun CustomerDetailScreen(
         )
     }
 
-    val totalSpent = sales.filter { !it.isVoided }.sumOf { it.total - it.refundedAmount }
+    val counted = sales.filter { !it.isVoided }
+    val totalSpent = counted.sumOf { it.total - it.refundedAmount }
 
     Scaffold(
         topBar = {
@@ -75,7 +76,8 @@ fun CustomerDetailScreen(
                     if (!c.note.isNullOrBlank()) Text(c.note, style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "Lifetime spend: ${Money.format(totalSpent)} · ${sales.size} sale(s)",
+                        "Lifetime spend: ${Money.format(totalSpent)} · ${counted.size} sale(s)" +
+                            (if (counted.size < sales.size) " (+${sales.size - counted.size} voided)" else ""),
                         fontWeight = FontWeight.Medium
                     )
                 }
@@ -90,9 +92,15 @@ fun CustomerDetailScreen(
                     items(sales, key = { it.id }) { sale ->
                         ListItem(
                             headlineContent = { Text(sale.invoiceNo, fontWeight = FontWeight.Medium) },
-                            supportingContent = { Text(DateFmt.full(sale.createdAt)) },
+                            supportingContent = {
+                                Text(DateFmt.full(sale.createdAt) + if (sale.isVoided) " · VOID" else "")
+                            },
                             trailingContent = {
-                                Text(Money.format(sale.total - sale.refundedAmount), fontWeight = FontWeight.Bold)
+                                Text(
+                                    if (sale.isVoided) "VOID" else Money.format(sale.total - sale.refundedAmount),
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (sale.isVoided) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                                )
                             },
                             modifier = Modifier.clickable { onOpenReceipt(sale.id) }
                         )
