@@ -185,7 +185,10 @@ fun OpenPosNavGraph() {
                 SalesHistoryScreen(onOpenReceipt = { id -> navController.navigate(Screen.Receipt.create(id)) })
             }
             composable(Screen.Inventory.route) {
-                InventoryScreen(canRestock = cartViewModel.can(Permission.RESTOCK))
+                InventoryScreen(
+                    canRestock = cartViewModel.can(Permission.RESTOCK),
+                    canCorrectStock = cartViewModel.can(Permission.ADJUST_STOCK)
+                )
             }
             composable(Screen.Expenses.route) {
                 RequiresPermission(cartViewModel, Permission.MANAGE_EXPENSES) {

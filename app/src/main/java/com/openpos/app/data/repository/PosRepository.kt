@@ -9,10 +9,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.random.Random
 
 /** Most copies one "Duplicate product" action may create. */
 const val MAX_PRODUCT_COPIES = 50
+
+/** [StockMovement.reason] for a stock-count correction (see PosRepository.adjustStock). */
+const val STOCK_REASON_ADJUSTMENT = "Adjustment"
 
 /** A trailing "(copy)" / "(copy 3)" on a name, stripped so copying a copy doesn't pile up suffixes. */
 private val COPY_SUFFIX = Regex("""\s*\(copy(?: \d+)?\)\s*$""", RegexOption.IGNORE_CASE)
@@ -113,19 +117,30 @@ class PosRepository(private val db: AppDatabase) {
         )
     }
 
-    suspend fun adjustStock(product: Product, newQty: Double, note: String?) {
-        val delta = newQty - product.stockQty
-        db.productDao().adjustStock(product.id, delta)
+    /**
+     * Sets [product]'s stock to [newQty] — after a physical count, or for
+     * damaged, lost or expired stock — and logs the difference as an
+     * "Adjustment" stock movement. The current stock is read fresh inside the
+     * transaction, so a sale made while the count dialog was open can't make
+     * the logged difference wrong. Returns the change applied (0.0 = the count
+     * already matched, so nothing was written).
+     */
+    suspend fun adjustStock(product: Product, newQty: Double, note: String?): Double = db.withTransaction {
+        val current = db.productDao().getById(product.id) ?: return@withTransaction 0.0
+        val delta = newQty - current.stockQty
+        if (abs(delta) < 0.0005) return@withTransaction 0.0
+        db.productDao().adjustStock(current.id, delta)
         db.stockMovementDao().insert(
             StockMovement(
-                productId = product.id,
-                productName = product.name,
+                productId = current.id,
+                productName = current.name,
                 changeQty = delta,
-                reason = "Adjustment",
+                reason = STOCK_REASON_ADJUSTMENT,
                 note = note,
                 createdAt = System.currentTimeMillis()
             )
         )
+        delta
     }
 
     fun observeRecentStockMovements(): Flow<List<StockMovement>> = db.stockMovementDao().observeRecent()
