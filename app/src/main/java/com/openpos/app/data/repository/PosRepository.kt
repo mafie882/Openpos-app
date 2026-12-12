@@ -27,6 +27,13 @@ private val COPY_SUFFIX = Regex("""\s*\(copy(?: \d+)?\)\s*$""", RegexOption.IGNO
  */
 class PosRepository(private val db: AppDatabase) {
 
+    /**
+     * What new invoice numbers start with: "INV" for a single shop, or this
+     * shop's code (see ShopIdentity). A function, so a change in Settings
+     * applies to the very next sale.
+     */
+    var invoicePrefix: () -> String = { "INV" }
+
     // ---- Categories ----
     fun observeCategories(): Flow<List<Category>> = db.categoryDao().observeAll()
     suspend fun allCategories() = db.categoryDao().getAll()
@@ -248,7 +255,7 @@ class PosRepository(private val db: AppDatabase) {
     private suspend fun generateInvoiceNo(): String {
         val count = db.saleDao().count() + 1
         val suffix = Random.nextInt(100, 999)
-        return String.format(Locale.US, "INV-%06d-%d", count, suffix)
+        return String.format(Locale.US, "%s-%06d-%d", invoicePrefix(), count, suffix)
     }
 
     fun observeSales(): Flow<List<Sale>> = db.saleDao().observeAll()

@@ -1,0 +1,148 @@
+package com.openpos.app.ui.outlets
+
+import android.content.Context
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.openpos.app.data.ShopIdentity
+import com.openpos.app.data.outlets.OutletDays
+import com.openpos.app.data.outlets.OutletDue
+import com.openpos.app.data.outlets.OutletStockLine
+import com.openpos.app.data.outlets.OutletStore
+import com.openpos.app.data.outlets.ShopFigures
+import com.openpos.app.data.repository.PosRepository
+import com.openpos.app.util.DateFmt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** The periods the Outlets screen can show. Days are counted back from today. */
+enum class OutletPeriod(val label: String, val fromDaysAgo: Int, val toDaysAgo: Int) {
+    TODAY("Today", 0, 0),
+    YESTERDAY("Yesterday", 1, 1),
+    WEEK("7 days", 6, 0),
+    MONTH("30 days", 29, 0)
+}
+
+/** One outlet as the screen shows it. */
+class OutletView(
+    val code: String,
+    val name: String,
+    val figures: ShopFigures,
+    /** Days in the period this outlet sent a file for, and how many days the period has. */
+    val daysReceived: Int,
+    val periodDays: Int,
+    /** Days in the period with no file (yyyy-MM-dd), oldest first. */
+    val missingDays: List<String>,
+    /** When the newest file was made (its stock and dues are as of then), or null if none. */
+    val latestExportedAt: Long?,
+    val dues: List<OutletDue>,
+    val stock: List<OutletStockLine>
+)
+
+class OutletsViewModel(
+    private val repository: PosRepository,
+    private val appContext: Context
+) : ViewModel() {
+
+    var period by mutableStateOf(OutletPeriod.TODAY)
+        private set
+    var thisShop by mutableStateOf<ShopFigures?>(null)
+        private set
+    var allShops by mutableStateOf<ShopFigures?>(null)
+        private set
+    var outlets by mutableStateOf<List<OutletView>>(emptyList())
+        private set
+    var loading by mutableStateOf(true)
+        private set
+    var importing by mutableStateOf(false)
+        private set
+    /** One line per file from the last import: what happened to it. */
+    var importLines by mutableStateOf<List<String>>(emptyList())
+        private set
+
+    init {
+        load()
+    }
+
+    fun selectPeriod(newPeriod: OutletPeriod) {
+        period = newPeriod
+        load()
+    }
+
+    fun importFiles(uris: List<Uri>) {
+        viewModelScope.launch {
+            importing = true
+            val ownCode = ShopIdentity.code(appContext)
+            importLines = withContext(Dispatchers.IO) {
+                uris.map { uri ->
+                    val label = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { null } ?: "A file"
+                    try {
+                        val input = appContext.contentResolver.openInputStream(uri)
+                        if (input == null) {
+                            "$label: couldn't be opened."
+                        } else {
+                            input.use { OutletStore.importFrom(appContext, label, it, ownCode).message }
+                        }
+                    } catch (e: Exception) {
+                        "$label: couldn't be read."
+                    }
+                }
+            }
+            importing = false
+            load()
+        }
+    }
+
+    /** Counts loads, so a slow one that was overtaken by a newer choice can't overwrite it. */
+    private var latestLoad = 0
+
+    private fun load() {
+        val thisLoad = ++latestLoad
+        viewModelScope.launch {
+            loading = true
+            val chosen = period
+            val from = DateFmt.daysAgo(chosen.fromDaysAgo)
+            val to = DateFmt.daysAgo(chosen.toDaysAgo) + DAY_MILLIS - 1
+            val own = ShopFigures.forThisShop(repository, from, to)
+            val others = withContext(Dispatchers.IO) { loadOutlets(chosen) }
+            if (thisLoad != latestLoad) return@launch
+            thisShop = own
+            outlets = others
+            allShops = ShopFigures.sum(listOf(own) + others.map { it.figures })
+            loading = false
+        }
+    }
+
+    private fun loadOutlets(chosen: OutletPeriod): List<OutletView> {
+        // Noon of each day, so the day string can't slip over midnight.
+        val periodDays = (chosen.fromDaysAgo downTo chosen.toDaysAgo)
+            .map { OutletDays.dayString(DateFmt.daysAgo(it) + DAY_MILLIS / 2) }
+        return OutletStore.shops(appContext).map { code ->
+            val have = OutletStore.days(appContext, code).toSet()
+            val inPeriod = periodDays.filter { it in have }
+            val files = inPeriod.mapNotNull { OutletStore.load(appContext, code, it) }
+            // Dues and stock are "as of now", so they come from the newest file, whatever day it covers.
+            val latest = have.maxOrNull()?.let { OutletStore.load(appContext, code, it) }
+            val dues = latest?.dues.orEmpty()
+            OutletView(
+                code = code,
+                name = latest?.shopName.orEmpty().ifBlank { code },
+                figures = ShopFigures.fromDayFiles(files, dues.sumOf { it.dueAmount ?: 0.0 }, dues.size),
+                daysReceived = inPeriod.size,
+                periodDays = periodDays.size,
+                missingDays = periodDays.filter { it !in have },
+                latestExportedAt = latest?.exportedAt,
+                dues = dues,
+                stock = latest?.stock.orEmpty()
+            )
+        }
+    }
+
+    private companion object {
+        const val DAY_MILLIS = 24L * 60 * 60 * 1000
+    }
+}

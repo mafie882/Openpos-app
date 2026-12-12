@@ -7,6 +7,7 @@ import androidx.room.withTransaction
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonParseException
 import com.openpos.app.data.entity.*
+import com.openpos.app.data.outlets.OutletStore
 import com.openpos.app.data.repository.PosRepository
 import com.openpos.app.ui.theme.ThemeState
 import com.openpos.app.util.Money
@@ -57,6 +58,7 @@ class BackupManager(private val repository: PosRepository) {
         ADVANCE_ORDERS("Advance orders", "Deposits taken for stock that isn't in yet"),
         PAYABLES("Payables (we owe others)", "Money owed to suppliers, landlords or other shops"),
         STAFF("Staff accounts", "Names, PINs, roles and cashier permissions"),
+        OUTLET_FILES("Outlet day files", "The end-of-day files received from the outlets (main shop only)"),
         SETTINGS("Settings", "Currency, business details, bank list, bill layout, printer, theme and PIN lock")
     }
 
@@ -89,7 +91,9 @@ class BackupManager(private val repository: PosRepository) {
         val payables: List<Payable>? = null,
         val advanceOrders: List<AdvanceOrder>? = null,
         val settings: List<SettingValue>? = null,
-        val files: List<SavedFile>? = null
+        val files: List<SavedFile>? = null,
+        /** Names inside the zip of the outlet day files (see OutletStore). Null in files made before outlets existed. */
+        val outletFiles: List<String>? = null
     )
 
     /** One stored setting, with its type spelled out so it's restored as the same type. */
@@ -131,10 +135,14 @@ class BackupManager(private val repository: PosRepository) {
             try {
                 val data = collect(context, parts)
                 val photos = if (BackupPart.PHOTOS in parts) photoSources(context, data) else emptyList()
-                val withFiles = data.copy(files = if (BackupPart.PHOTOS in parts) {
-                    photos.map { SavedFile(it.originalPath, it.entry) }
-                } else null)
-                writeZip(context, uri, withFiles, photos)
+                val outletEntries = if (BackupPart.OUTLET_FILES in parts) OutletStore.entries(context) else emptyList()
+                val withFiles = data.copy(
+                    files = if (BackupPart.PHOTOS in parts) {
+                        photos.map { SavedFile(it.originalPath, it.entry) }
+                    } else null,
+                    outletFiles = if (BackupPart.OUTLET_FILES in parts) outletEntries.map { it.first } else null
+                )
+                writeZip(context, uri, withFiles, photos, outletEntries)
                 describe(withFiles, parts)
             } catch (e: Exception) {
                 // Don't leave a broken file behind that looks like a good backup.
@@ -190,7 +198,13 @@ class BackupManager(private val repository: PosRepository) {
         }.distinctBy { it.entry }
     }
 
-    private fun writeZip(context: Context, uri: Uri, data: BackupFile, photos: List<PhotoSource>) {
+    private fun writeZip(
+        context: Context,
+        uri: Uri,
+        data: BackupFile,
+        photos: List<PhotoSource>,
+        outletEntries: List<Pair<String, File>>
+    ) {
         val out = context.contentResolver.openOutputStream(uri)
             ?: throw BackupException("Couldn't open that location to save the backup.")
         out.use { raw ->
@@ -205,6 +219,13 @@ class BackupManager(private val repository: PosRepository) {
                 for (photo in photos) {
                     photo.file.inputStream().use { input ->
                         zip.putNextEntry(ZipEntry(photo.entry))
+                        input.copyTo(zip)
+                        zip.closeEntry()
+                    }
+                }
+                for ((entry, file) in outletEntries) {
+                    file.inputStream().use { input ->
+                        zip.putNextEntry(ZipEntry(entry))
                         input.copyTo(zip)
                         zip.closeEntry()
                     }
@@ -304,6 +325,22 @@ class BackupManager(private val repository: PosRepository) {
                     notes += "Settings couldn't be restored (${e.message ?: e.javaClass.simpleName}). Everything else was."
                 }
 
+                // 4. Outlet day files: plain files, so after the database. A
+                // problem here becomes a note; the shop's own data is already in.
+                if (BackupPart.OUTLET_FILES in parts) {
+                    try {
+                        val listed = data.outletFiles.orEmpty()
+                        val restored = OutletStore.replaceAll(context, staging, listed)
+                        if (restored < 0) {
+                            notes += "The ${listed.size} outlet day file(s) listed in the backup were missing from it, so the ones on this phone were kept."
+                        } else if (restored < listed.size) {
+                            notes += "${listed.size - restored} outlet day file(s) listed in the backup were missing from it."
+                        }
+                    } catch (e: Exception) {
+                        notes += "Outlet day files couldn't be restored (${e.message ?: e.javaClass.simpleName}). Everything else was."
+                    }
+                }
+
                 describe(data, parts) + notes
             } finally {
                 staging.deleteRecursively()
@@ -313,7 +350,15 @@ class BackupManager(private val repository: PosRepository) {
     private fun restoreSettings(context: Context, data: BackupFile, newPaths: Map<String, String>) {
         val logoBefore = SettingsPrefs.businessLogoPath(context)
         val recoveryBefore = SettingsPrefs.recoveryCodeHash(context)
+        val shopBefore = ShopIdentity.mode(context) to
+            Pair(ShopIdentity.code(context), ShopIdentity.name(context))
         SettingsPrefs.replaceAll(context, decodeSettings(data.settings.orEmpty()))
+        // Which shop this phone is belongs to the phone, like the recovery
+        // code: restoring another shop's backup must not turn an outlet into
+        // the main shop. A phone that isn't set up yet takes the backup's.
+        if (shopBefore.first != ShopMode.SINGLE) {
+            ShopIdentity.save(context, shopBefore.first, shopBefore.second.first, shopBefore.second.second)
+        }
         // The admin-PIN recovery code on paper is the one made on this phone
         // most recently. Keep it, so restoring an older backup doesn't quietly
         // swap in a code nobody has any more. A phone with no code yet (a new
@@ -375,7 +420,7 @@ class BackupManager(private val repository: PosRepository) {
                     data = parseJson(zip)
                     if (stageInto == null) break // a preview needs only the data
                 }
-                stageInto != null && PHOTO_ENTRY.matches(entry.name) -> {
+                stageInto != null && (PHOTO_ENTRY.matches(entry.name) || OutletStore.ENTRY.matches(entry.name)) -> {
                     val target = File(stageInto, entry.name)
                     target.parentFile?.mkdirs()
                     target.outputStream().use { zip.copyTo(it) }
@@ -431,6 +476,7 @@ class BackupManager(private val repository: PosRepository) {
                 BackupPart.ADVANCE_ORDERS -> "Advance orders: ${n(data.advanceOrders)}"
                 BackupPart.PAYABLES -> "Payables: ${n(data.payables)}"
                 BackupPart.STAFF -> "Staff accounts: ${n(data.staff)}"
+                BackupPart.OUTLET_FILES -> "Outlet day files: ${n(data.outletFiles)}"
                 BackupPart.SETTINGS -> "Settings: currency, business details, bill layout and the rest"
             }
         }
@@ -481,6 +527,7 @@ class BackupManager(private val repository: PosRepository) {
         private const val NOT_A_BACKUP = "That file isn't an OpenPOS backup."
 
         /** Older .json backups held every table, but no settings and no photo files. */
-        private val OLD_FORMAT_PARTS = BackupPart.entries.toSet() - BackupPart.PHOTOS - BackupPart.SETTINGS
+        private val OLD_FORMAT_PARTS =
+            BackupPart.entries.toSet() - BackupPart.PHOTOS - BackupPart.SETTINGS - BackupPart.OUTLET_FILES
     }
 }

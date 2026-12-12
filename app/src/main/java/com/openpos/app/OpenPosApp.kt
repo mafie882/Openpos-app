@@ -4,6 +4,7 @@ import android.app.Application
 import com.openpos.app.data.AppDatabase
 import com.openpos.app.data.BackupManager
 import com.openpos.app.data.SettingsPrefs
+import com.openpos.app.data.ShopIdentity
 import com.openpos.app.data.repository.PosRepository
 import com.openpos.app.ui.theme.ThemeState
 import com.openpos.app.util.Money
@@ -21,6 +22,7 @@ class OpenPosApp : Application() {
         super.onCreate()
         val db = AppDatabase.getInstance(this)
         repository = PosRepository(db)
+        repository.invoicePrefix = { ShopIdentity.invoicePrefix(this) }
         backupManager = BackupManager(repository)
         // Currency symbol is a persisted setting, not just an in-memory
         // default — load it once here so it doesn't reset to "$" every launch.

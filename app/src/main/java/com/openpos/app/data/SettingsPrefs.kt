@@ -32,6 +32,9 @@ object SettingsPrefs {
     private const val KEY_BILL_FONT_SIZE = "bill_font_size"
     private const val KEY_BILL_FIELD_ORDER = "bill_field_order"
     private const val KEY_RECOVERY_CODE_HASH = "recovery_code_hash"
+    private const val KEY_SHOP_MODE = "shop_mode"
+    private const val KEY_SHOP_CODE = "shop_code"
+    private const val KEY_SHOP_NAME = "shop_name"
 
     /** The default order of the reorderable header fields on a bill. */
     val defaultBillFieldOrder = listOf("ADDRESS", "PHONE", "CUSTOMER", "STAFF")
@@ -48,6 +51,19 @@ object SettingsPrefs {
 
     fun setRequireStaffPin(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean(KEY_REQUIRE_STAFF_PIN, value).apply()
+    }
+
+    // --- Which shop this phone is (see ShopIdentity) ---
+    fun shopMode(context: Context): String = prefs(context).getString(KEY_SHOP_MODE, "SINGLE") ?: "SINGLE"
+    fun shopCode(context: Context): String = prefs(context).getString(KEY_SHOP_CODE, "") ?: ""
+    fun shopName(context: Context): String = prefs(context).getString(KEY_SHOP_NAME, "") ?: ""
+
+    fun setShop(context: Context, mode: String, code: String, name: String) {
+        prefs(context).edit()
+            .putString(KEY_SHOP_MODE, mode)
+            .putString(KEY_SHOP_CODE, code)
+            .putString(KEY_SHOP_NAME, name)
+            .apply()
     }
 
     /** "salt:hash" of the admin-PIN recovery code (see RecoveryCode), or null if none was made. */

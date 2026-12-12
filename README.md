@@ -142,6 +142,33 @@ And on the **Expenses** tab:
   Restoring a backup keeps this phone's current code
 - **Lock now / switch user** from Settings
 
+### Main shop and outlets
+
+For a business with a main shop and outlets, each on its own phone. There is
+still no internet and no server: the shops swap plain files that you move
+yourself (WhatsApp, Bluetooth, a cable, a cloud folder).
+
+- **Shops** (Settings → Shops, admin only) — set each phone as a *Single
+  shop* (the default, nothing changes), the *Main shop* or an *Outlet*, with a
+  short code (like `OUT1`) and a name. The code starts that shop's bill
+  numbers (`OUT1-000123-482`), so bills from different shops never clash.
+  Bills already made keep their numbers
+- **Send day to main shop** (on an outlet) — one file for a chosen day: its
+  bills, refunds, due payments received, expenses and new customers, plus what
+  customers owe and the stock of every tracked product at that moment. Send it
+  even on a day with no sales, so the main shop can tell it wasn't missed
+- **Outlets** (Settings → Outlets, on the main shop; needs the *view reports*
+  permission) — import the day files, then see each shop and all shops added
+  together for today, yesterday, 7 or 30 days: sales, cost, gross and net
+  profit, expenses, discounts, refunds, due payments received, what customers
+  owe, money taken by method and top products. Each outlet shows which days
+  still have no file, who owes it money and its stock as of its latest file.
+  Figures are worked out the same way as Reports
+- Importing the same day again replaces it, and an older file never replaces a
+  newer one, so nothing is counted twice. The outlets' files are kept apart
+  from the main shop's own sales and stock, and are part of its backup
+- Restoring a backup never changes which shop a phone is
+
 ### Settings & customization
 
 - **Currency symbol** — defaults to ৳; change it to whatever you need
@@ -176,9 +203,10 @@ And on the **Expenses** tab:
 This is not a byte-for-byte clone of every Nexchar feature. These aren't
 built:
 
-- Multi-store support
-- Cloud sync, online ordering, or email / SMS (on purpose — the app has no
-  internet access)
+- Live sync between shops, cloud sync, online ordering, or email / SMS (on
+  purpose — the app has no internet access). Outlets send files to the main
+  shop by hand; the main shop doesn't yet send products, prices, customers or
+  stock back to the outlets
 - A "void sale" button (refunds are supported)
 - Per-line discounts in the cart (discounts are at order level)
 
@@ -230,6 +258,9 @@ app/src/main/java/com/openpos/app/
     repository/      PosRepository — the single source of truth
     BackupManager.kt Backup .zip export/import (tables, settings, photos)
     BackupHistory.kt This phone's log of backup exports and imports
+    ShopIdentity.kt  Which shop this phone is (single, main, outlet) + code
+    outlets/         End-of-day files between shops: file format, builder,
+                     store (main shop) and per-shop figures
     SettingsPrefs.kt Local preferences (currency, bill layout, theme, ...)
     Permissions.kt   Cashier permissions
     HeldOrderCodec.kt, ChargeCodec.kt   Small JSON codecs for held orders,
@@ -246,6 +277,7 @@ app/src/main/java/com/openpos/app/
     expenses/        Expense list + editor
     reports/         Charts, profit/loss and export
     staff/           PIN lock + staff accounts
+    outlets/         Main shop's Outlets screen (import day files, all shops)
     settings/        Business details, bill layout, theme, backup/restore
     navigation/      Bottom nav + NavHost wiring
     common/          Shared pieces (search bar, permission gate, images)
