@@ -23,7 +23,8 @@ reach a receipt printer you paired yourself).
   that prints on the bill; an internal "sourced from another shop" note that
   never prints; extra charges (labour, delivery, VAT, …) as a fixed amount or
   a % of the subtotal
-- **Hold orders** — park a cart with a label and customer, then resume it
+- **Hold orders** — park a cart with a label and customer (type a name, or
+  search saved customers by name or phone number), then resume it
   later or delete it. Search held orders by label, customer name or phone
   number, an item in the order, or the date, or filter by a date range
 - **Checkout** — order-level discount, an editable amount due with
@@ -104,7 +105,8 @@ And on the **Expenses** tab:
 
 ### Reports
 
-- Today / 7 / 30 / 90 / 365 days, or a custom number of days (1–365)
+- Today / 7 / 30 / 90 / 365 days, or a custom number of days (1–365); the
+  figures are worked out again each time you open Reports
 - Sales vs. expenses bar chart; sales, discounts, cost of goods, gross and net
   profit; top 5 products
 - **Transaction details** — money taken at the till by payment method (cash
