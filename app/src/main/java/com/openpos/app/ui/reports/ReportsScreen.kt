@@ -107,7 +107,7 @@ fun ReportsScreen() {
                         exporting = true
                         scope.launch {
                             val rows = vm.buildReportRows()
-                            val title = "Sales report (${vm.range.label})"
+                            val title = "Sales report (${vm.periodLabel})"
                             val rawBytes = if (format == "xlsx") {
                                 ReportExport.buildXlsx("Sales", rows)
                             } else {
