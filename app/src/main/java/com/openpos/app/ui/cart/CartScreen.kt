@@ -7,7 +7,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.PauseCircle
@@ -20,9 +19,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.openpos.app.data.ChargeLine
 import com.openpos.app.data.ChargeType
-import com.openpos.app.ui.common.appViewModel
 import com.openpos.app.ui.customers.CustomerNameField
-import com.openpos.app.ui.customers.CustomerViewModel
 import com.openpos.app.util.Money
 import com.openpos.app.util.trimZeros
 
@@ -42,9 +39,6 @@ fun CartScreen(
 
     if (showHoldDialog) {
         var label by remember { mutableStateOf("") }
-        val customerVm = appViewModel { app -> CustomerViewModel(app.repository) }
-        val savedCustomers by customerVm.customers.collectAsState()
-        var showCustomerDropdown by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { showHoldDialog = false },
             title = { Text("Hold this order") },
@@ -57,39 +51,13 @@ fun CartScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    if (savedCustomers.isNotEmpty()) {
-                        Spacer(Modifier.height(10.dp))
-                        Box {
-                            OutlinedTextField(
-                                value = cartViewModel.customerName,
-                                onValueChange = {
-                                    cartViewModel.customerName = it
-                                    cartViewModel.customerId = null
-                                },
-                                label = { Text("Customer (optional)") },
-                                trailingIcon = {
-                                    IconButton(onClick = { showCustomerDropdown = true }) {
-                                        Icon(Icons.Default.ArrowDropDown, contentDescription = "Pick saved customer")
-                                    }
-                                },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            DropdownMenu(expanded = showCustomerDropdown, onDismissRequest = { showCustomerDropdown = false }) {
-                                savedCustomers.forEach { c ->
-                                    DropdownMenuItem(
-                                        text = { Text(c.name) },
-                                        onClick = {
-                                            cartViewModel.customerName = c.name
-                                            cartViewModel.customerId = c.id
-                                            if (label.isBlank()) label = c.name
-                                            showCustomerDropdown = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    Spacer(Modifier.height(10.dp))
+                    CustomerNameField(
+                        cartViewModel = cartViewModel,
+                        label = "Customer (optional)",
+                        modifier = Modifier.fillMaxWidth(),
+                        onPicked = { if (label.isBlank()) label = it.name }
+                    )
                 }
             },
             confirmButton = {

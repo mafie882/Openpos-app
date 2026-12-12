@@ -102,15 +102,17 @@ fun CustomerPickerDialog(
 }
 
 /**
- * The "Customer" box used on the checkout and quotation screens: type a
- * name freely, or tap the search icon to find a saved customer by name or
- * phone number. Picking one links the sale/quote to that customer.
+ * The "Customer" box used on the checkout and quotation screens and in the
+ * "Hold this order" dialog: type a name freely, or tap the search icon to
+ * find a saved customer by name or phone number. Picking one links the
+ * sale/quote/held order to that customer.
  */
 @Composable
 fun CustomerNameField(
     cartViewModel: CartViewModel,
     label: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onPicked: (Customer) -> Unit = {}
 ) {
     val customerVm = appViewModel { app -> CustomerViewModel(app.repository) }
     val savedCustomers by customerVm.customers.collectAsState()
@@ -123,6 +125,7 @@ fun CustomerNameField(
                 cartViewModel.customerName = c.name
                 cartViewModel.customerId = c.id
                 showPicker = false
+                onPicked(c)
             },
             onDismiss = { showPicker = false }
         )

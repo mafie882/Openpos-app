@@ -10,6 +10,7 @@ import com.openpos.app.data.repository.PosRepository
 import com.openpos.app.util.DateFmt
 import com.openpos.app.util.Money
 import com.openpos.app.util.paymentLabel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 enum class ReportRange(val label: String, val days: Int) {
@@ -62,14 +63,20 @@ class ReportsViewModel(private val repository: PosRepository) : ViewModel() {
     var summary by mutableStateOf(ReportSummary())
         private set
 
-    init {
-        load()
-    }
-
     val periodLabel: String
         get() = customDays?.let { "$it days" } ?: range.label
 
     private fun activeDays(): Int = customDays ?: range.days
+
+    private var loadJob: Job? = null
+
+    /**
+     * Works the figures out again. The screen calls this each time it is shown
+     * or the app comes back to the front: this view model outlives tab
+     * switches, so loading only once would leave old figures up until the app
+     * was closed.
+     */
+    fun refresh() = load()
 
     fun selectRange(newRange: ReportRange) {
         range = newRange
@@ -121,7 +128,8 @@ class ReportsViewModel(private val repository: PosRepository) : ViewModel() {
     }
 
     private fun load() {
-        viewModelScope.launch {
+        loadJob?.cancel() // a slower, older load mustn't overwrite this one
+        loadJob = viewModelScope.launch {
             val days = activeDays()
             val from = DateFmt.daysAgo(days - 1)
             val to = System.currentTimeMillis()
