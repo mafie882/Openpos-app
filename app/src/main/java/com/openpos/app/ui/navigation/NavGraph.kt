@@ -34,6 +34,7 @@ import com.openpos.app.ui.expenses.ExpenseListScreen
 import com.openpos.app.ui.inventory.InventoryScreen
 import com.openpos.app.ui.products.ProductEditScreen
 import com.openpos.app.ui.products.ProductListScreen
+import com.openpos.app.ui.outlets.OutletsScreen
 import com.openpos.app.ui.quotations.QuotationsListScreen
 import com.openpos.app.ui.reports.ReportsScreen
 import com.openpos.app.ui.sales.CreditSalesScreen
@@ -215,11 +216,18 @@ fun OpenPosNavGraph() {
                     onOpenCustomers = { navController.navigate(Screen.Customers.route) },
                     onOpenStaff = { navController.navigate(Screen.Staff.route) },
                     onOpenCreditSales = { navController.navigate(Screen.CreditSales.route) },
+                    onOpenOutlets = { navController.navigate(Screen.Outlets.route) },
                     onLockNow = {
                         cartViewModel.logOutStaff()
                         navController.navigate(Screen.Products.route) { popUpTo(Screen.Products.route) }
                     }
                 )
+            }
+            composable(Screen.Outlets.route) {
+                // Every shop's takings and profit: the same permission as Reports.
+                RequiresPermission(cartViewModel, Permission.VIEW_REPORTS) {
+                    OutletsScreen(onBack = { navController.popBackStack() })
+                }
             }
             composable(Screen.Quotations.route) {
                 QuotationsListScreen(

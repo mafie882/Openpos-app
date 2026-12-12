@@ -37,6 +37,8 @@ import com.openpos.app.data.BackupManager
 import com.openpos.app.data.BackupManager.BackupPart
 import com.openpos.app.data.RecoveryCode
 import com.openpos.app.data.SettingsPrefs
+import com.openpos.app.data.ShopIdentity
+import com.openpos.app.data.ShopMode
 import com.openpos.app.data.isActiveAdmin
 import com.openpos.app.ui.cart.CartViewModel
 import com.openpos.app.ui.common.LocalProductImage
@@ -62,6 +64,7 @@ fun SettingsScreen(
     onOpenCustomers: () -> Unit = {},
     onOpenStaff: () -> Unit = {},
     onOpenCreditSales: () -> Unit = {},
+    onOpenOutlets: () -> Unit = {},
     onLockNow: () -> Unit = {}
 ) {
     val app = openPosApp()
@@ -82,6 +85,7 @@ fun SettingsScreen(
     val requireStaffPin = cartViewModel.requireStaffPin
     val staffList by staffVm.staff.collectAsState()
     var showEnableLockDialog by remember { mutableStateOf(false) }
+    var shopMode by remember(settingsVersion) { mutableStateOf(ShopIdentity.mode(context)) }
     var hasRecoveryCode by remember(settingsVersion) { mutableStateOf(RecoveryCode.isSetUp(context)) }
     /** A code that was just made and must be shown, once, before anything else. */
     var newRecoveryCode by remember { mutableStateOf<String?>(null) }
@@ -452,6 +456,24 @@ fun SettingsScreen(
             HorizontalDivider()
             Spacer(Modifier.height(16.dp))
 
+            if (shopMode == ShopMode.MAIN) {
+                Text("Outlets", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Import the outlets' end-of-day files and see every shop's sales, profit, " +
+                        "dues and stock.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = onOpenOutlets, modifier = Modifier.fillMaxWidth()) {
+                    Text("Outlets: day files & reports")
+                }
+
+                Spacer(Modifier.height(32.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(16.dp))
+            }
+
             if (!isAdmin) {
                 // Everything below this point is admin-only.
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -514,6 +536,12 @@ fun SettingsScreen(
                     label = { Text("Phone") },
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                Spacer(Modifier.height(32.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(16.dp))
+
+                ShopsSettingsSection(refreshKey = settingsVersion, onChanged = { shopMode = ShopIdentity.mode(context) })
 
                 Spacer(Modifier.height(32.dp))
                 HorizontalDivider()

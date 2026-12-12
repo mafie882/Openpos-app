@@ -1,0 +1,108 @@
+package com.openpos.app.data.outlets
+
+import android.content.Context
+import androidx.room.withTransaction
+import com.google.gson.Gson
+import com.openpos.app.data.ShopIdentity
+import com.openpos.app.data.repository.PosRepository
+import com.openpos.app.util.Money
+import java.io.File
+
+/** Makes the end-of-day file an outlet sends to the main shop. */
+object OutletDayBuilder {
+    private val gson = Gson()
+    private const val OWED_EPSILON = 0.009
+
+    /**
+     * Collects everything for [day] (yyyy-MM-dd) from this phone's database.
+     * Read in one transaction, so a bill can't be caught without its items.
+     */
+    suspend fun build(context: Context, repository: PosRepository, day: String): OutletDayFile {
+        val from = OutletDays.startOf(day) ?: throw IllegalArgumentException("Not a valid day: $day")
+        val to = OutletDays.endOf(day) ?: throw IllegalArgumentException("Not a valid day: $day")
+        val db = repository.rawDb()
+
+        return db.withTransaction {
+            val customers = db.customerDao().getAll()
+            val customerById = customers.associateBy { it.id }
+            val allSales = db.saleDao().getAll()
+            val saleById = allSales.associateBy { it.id }
+            val allDuePayments = db.duePaymentDao().getAll()
+            val paidLaterBySale = allDuePayments.groupBy { it.saleId }
+                .mapValues { (_, list) -> list.sumOf { it.amount } }
+
+            val sales = db.saleDao().getBetween(from, to).map { sale ->
+                OutletSale(
+                    sale = sale,
+                    items = db.saleItemDao().getForSale(sale.id),
+                    paidLater = paidLaterBySale[sale.id] ?: 0.0
+                )
+            }
+            val refunds = db.refundDao().getAll()
+                .filter { it.createdAt in from..to }
+                .map { OutletRefund(invoiceNo = saleById[it.saleId]?.invoiceNo, refund = it) }
+            val duePayments = allDuePayments
+                .filter { it.createdAt in from..to }
+                .map { payment ->
+                    val sale = saleById[payment.saleId]
+                    OutletDuePayment(
+                        invoiceNo = sale?.invoiceNo,
+                        customerName = sale?.customerName,
+                        payment = payment
+                    )
+                }
+            val owed = allSales
+                .filter { !it.isVoided && it.dueAmount > OWED_EPSILON }
+                .sortedBy { it.createdAt }
+                .map { sale ->
+                    OutletDue(
+                        invoiceNo = sale.invoiceNo,
+                        customerName = sale.customerName ?: sale.customerId?.let { customerById[it]?.name },
+                        customerPhone = sale.customerId?.let { customerById[it]?.phone },
+                        createdAt = sale.createdAt,
+                        total = sale.total,
+                        dueAmount = sale.dueAmount
+                    )
+                }
+            val stock = db.productDao().getAll()
+                .filter { it.isActive && it.trackStock }
+                .map {
+                    OutletStockLine(
+                        name = it.name,
+                        sku = it.sku,
+                        barcode = it.barcode,
+                        qty = it.stockQty,
+                        unit = it.unit,
+                        lowAt = it.lowStockThreshold
+                    )
+                }
+
+            OutletDayFile(
+                kind = OutletDays.KIND,
+                formatVersion = OutletDays.FORMAT_VERSION,
+                shopCode = ShopIdentity.code(context),
+                shopName = ShopIdentity.displayName(context),
+                day = day,
+                exportedAt = System.currentTimeMillis(),
+                currency = Money.symbol,
+                sales = sales,
+                refunds = refunds,
+                duePayments = duePayments,
+                expenses = db.expenseDao().getBetween(from, to),
+                newCustomers = customers
+                    .filter { it.createdAt in from..to }
+                    .map { OutletCustomerLine(name = it.name, phone = it.phone) },
+                dues = owed,
+                stock = stock
+            )
+        }
+    }
+
+    /** Writes [file] where the app's file provider can share it, and returns it. */
+    fun writeToCache(context: Context, file: OutletDayFile): File {
+        val dir = File(context.cacheDir, "backups").apply { mkdirs() }
+        val out = File(dir, "OpenPOS-${file.shopCode}-${file.day}.json")
+        out.writeText(gson.toJson(file), Charsets.UTF_8)
+        return out
+    }
+}

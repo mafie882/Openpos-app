@@ -52,6 +52,15 @@ on it.
   `openpos_backup_history`, on purpose: outside `SettingsPrefs` (a restore
   replaces every setting) and outside backups (it describes this phone).
   Don't move it into `SettingsPrefs`.
+- Outlet day files the main shop imports are plain files under
+  `files/outlet_days/<CODE>/<yyyy-MM-dd>.json` (`OutletStore`), NOT database
+  tables, on purpose: they are copies of what each outlet holds, and keeping
+  them out of Room means they can't touch the shop's data or claim a schema
+  version. They are the `OUTLET_FILES` backup part (zip entries
+  `outlet_days/…`, only paths matching `OutletStore.ENTRY` are ever written).
+  `OLD_FORMAT_PARTS` must keep excluding that part, or restoring an old
+  `.json` backup would wipe them. If outlet data ever moves into Room, it
+  needs the next free schema version (see the `void-sale` note above).
 - The PIN lock must never be on without an active admin: only an admin PIN
   opens Settings, the only place to turn the lock off, and the way out would
   be a reinstall that wipes the data. `lastAdminProblem` (Permissions.kt),
@@ -83,6 +92,15 @@ on it.
   both follow the live lock state. A cashier with no permissions can only
   sell. Which permission each area needs was chosen by Claude, not the
   owner. Change it if the owner asks.
+- Shops (`ShopIdentity`, Settings → Shops): *Single shop* is the default and
+  changes nothing (invoices stay `INV-…`). A main shop or outlet has a 2–6
+  character code that prefixes its invoices (`PosRepository.invoicePrefix`).
+  The outlet's day file (`OutletDayBuilder`) and the Outlets screen use
+  Reports' formulas (`ShopFigures`): refunds are shown but not deducted, and
+  money at the till is cash net of change minus what was paid later. A restore
+  keeps this phone's shop identity, like the recovery code. Planned, not built:
+  the main shop sending products, prices, customers, staff and stock back to
+  the outlets (needs a permanent product id, so a schema change).
 - The default currency symbol is ৳ (`SettingsPrefs`). The owner's shop is in
   Bangladesh, and the bank quick-pick chips are local banks plus bKash/Nagad.
 - Not in the UI, so don't claim them: void sale (`isVoided` is read but nothing
